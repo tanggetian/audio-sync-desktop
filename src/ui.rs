@@ -17,6 +17,7 @@ use crate::discovery::parse_manual_address;
 use crate::engine::{
     default_device_name, describe_capture, Engine, ReceiverOptions, SourceOptions,
 };
+use crate::i18n::{self, tr, Lang};
 use crate::protocol::AUDIO_PORT;
 use crate::quality::{AudioQuality, TransportPolicy};
 use crate::sink::{list_output_devices, SinkConfig};
@@ -159,6 +160,8 @@ enum BtnKind {
 pub struct AudioSyncApp {
     engine: Engine,
     role: RoleTab,
+    /// 界面语言（默认简体中文）
+    lang: Lang,
     // 接收端设置
     source_input: String,
     sink_device: Option<String>,
@@ -196,6 +199,7 @@ impl AudioSyncApp {
         let mut app = Self {
             engine: Engine::new(),
             role: RoleTab::Receiver,
+            lang: Lang::default(),
             source_input: String::new(),
             sink_device: None,
             sink_devices: Vec::new(),
@@ -777,55 +781,113 @@ fn full_combo(
 impl AudioSyncApp {
     fn ui_top_bar(&mut self, ui: &mut egui::Ui) {
         let running = self.is_running();
+        let lang = self.lang;
+        // 窄窗口下收起副标题、状态徽标并压缩控件宽度，避免顶部栏重叠
+        let compact = ui.available_width() < 780.0;
         let header = egui::Frame::NONE
             .fill(palette::SURFACE)
-            .inner_margin(Margin::symmetric(22, 12))
+            .inner_margin(Margin::symmetric(if compact { 14 } else { 22 }, 12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     // 应用标识
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), Sense::hover());
+                    let logo = if compact { 32.0 } else { 36.0 };
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(logo, logo), Sense::hover());
                     let p = ui.painter();
                     p.rect_filled(rect, CornerRadius::same(10), palette::ACCENT);
                     p.text(
                         rect.center(),
                         Align2::CENTER_CENTER,
                         "音",
-                        FontId::proportional(17.0),
+                        FontId::proportional(if compact { 15.0 } else { 17.0 }),
                         Color32::WHITE,
                     );
-                    ui.add_space(8.0);
+                    ui.add_space(if compact { 6.0 } else { 8.0 });
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("音频同步").size(17.0).strong().color(palette::TEXT));
+                            ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 8.0 };
+                            ui.label(
+                                RichText::new(tr(lang, "音频同步", "Audio Sync"))
+                                    .size(if compact { 15.0 } else { 17.0 })
+                                    .strong()
+                                    .color(palette::TEXT),
+                            );
                             ui.label(
                                 RichText::new(format!("v{}", crate::VERSION))
                                     .size(11.0)
                                     .color(palette::FAINT),
                             );
                         });
-                        ui.label(RichText::new("桌面端 · 协议 v2").size(11.0).color(palette::MUTED));
+                        if !compact {
+                            ui.label(
+                                RichText::new(tr(lang, "桌面端 · 协议 v2", "for desktop · Protocol v2"))
+                                    .size(11.0)
+                                    .color(palette::MUTED),
+                            );
+                        }
                     });
-                    ui.add_space(24.0);
+                    ui.add_space(if compact { 10.0 } else { 24.0 });
                     // 角色切换（运行中禁止切换）
                     let can_switch = !running;
+                    let role_w = if compact { 78.0 } else { 104.0 };
                     segmented_container(ui, |ui| {
-                        if painted_toggle(ui, "接收端", self.role == RoleTab::Receiver, can_switch, 104.0) {
+                        if painted_toggle(
+                            ui,
+                            tr(lang, "接收端", "Receiver"),
+                            self.role == RoleTab::Receiver,
+                            can_switch,
+                            role_w,
+                        ) {
                             self.role = RoleTab::Receiver;
                         }
-                        if painted_toggle(ui, "发送端", self.role == RoleTab::Source, can_switch, 104.0) {
+                        if painted_toggle(
+                            ui,
+                            tr(lang, "发送端", "Source"),
+                            self.role == RoleTab::Source,
+                            can_switch,
+                            role_w,
+                        ) {
                             self.role = RoleTab::Source;
                         }
                     });
-                    // 右侧运行状态
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if running {
-                            status_chip(ui, "会话运行中", palette::GREEN);
-                        } else {
-                            status_chip(ui, "空闲", palette::MUTED);
+                    // 语言切换（默认中文，可随时切换）
+                    ui.add_space(if compact { 6.0 } else { 10.0 });
+                    let current_lang = self.lang;
+                    let mut picked_lang = current_lang;
+                    segmented_container(ui, |ui| {
+                        if painted_toggle(
+                            ui,
+                            Lang::Zh.label(),
+                            picked_lang == Lang::Zh,
+                            true,
+                            if compact { 46.0 } else { 54.0 },
+                        ) {
+                            picked_lang = Lang::Zh;
+                        }
+                        if painted_toggle(
+                            ui,
+                            Lang::En.label(),
+                            picked_lang == Lang::En,
+                            true,
+                            if compact { 58.0 } else { 68.0 },
+                        ) {
+                            picked_lang = Lang::En;
                         }
                     });
+                    if picked_lang != current_lang {
+                        self.lang = picked_lang;
+                    }
+                    // 右侧运行状态（窄窗口隐藏）
+                    if !compact {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if running {
+                                status_chip(ui, tr(lang, "会话运行中", "Session running"), palette::GREEN);
+                            } else {
+                                status_chip(ui, tr(lang, "空闲", "Idle"), palette::MUTED);
+                            }
+                        });
+                    }
                 });
             });
         ui.painter().hline(
@@ -838,13 +900,16 @@ impl AudioSyncApp {
     fn ui_body(&mut self, ui: &mut egui::Ui) {
         let wide = ui.available_width() >= 880.0;
         if !self.ui_error.is_empty() {
-            banner(ui, &self.ui_error, palette::RED);
+            let msg = i18n::localize_text(self.lang, &self.ui_error);
+            banner(ui, &msg, palette::RED);
         }
         if let Some(n) = self.engine.notice.clone() {
-            banner(ui, &n, palette::AMBER);
+            let msg = i18n::localize_text(self.lang, &n);
+            banner(ui, &msg, palette::AMBER);
         }
         if !self.ui_notice.is_empty() {
-            banner(ui, &self.ui_notice, palette::ACCENT);
+            let msg = i18n::localize_text(self.lang, &self.ui_notice);
+            banner(ui, &msg, palette::ACCENT);
         }
         match self.role {
             RoleTab::Receiver => self.ui_receiver(ui, wide),
@@ -854,15 +919,19 @@ impl AudioSyncApp {
         ui.add_space(4.0);
         divider(ui);
         ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new(format!(
+            let footer = match self.lang {
+                Lang::Zh => format!(
                     "协议 v2 · 与 Android 端 1.1.x 互通 · 局域网明文 UDP（音频/控制 {}，发现 {}）· 仅限可信网络",
                     AUDIO_PORT,
                     crate::protocol::DISCOVERY_PORT
-                ))
-                .size(11.0)
-                .color(palette::FAINT),
-            );
+                ),
+                Lang::En => format!(
+                    "Protocol v2 · Compatible with Android 1.1.x · Plain UDP on LAN (audio/control {}, discovery {}) · Trusted networks only",
+                    AUDIO_PORT,
+                    crate::protocol::DISCOVERY_PORT
+                ),
+            };
+            ui.label(RichText::new(footer).size(11.0).color(palette::FAINT));
         });
         ui.add_space(16.0);
     }
@@ -896,19 +965,25 @@ impl AudioSyncApp {
     }
 
     fn receiver_left(&mut self, ui: &mut egui::Ui, running: bool) {
+        let lang = self.lang;
         card(ui, |ui| {
-            card_header(ui, "连接设置");
+            card_header(ui, tr(lang, "连接设置", "Connection"));
             ui.add_enabled_ui(!running, |ui| {
-                field_label(ui, "源地址");
+                field_label(ui, tr(lang, "源地址", "Source address"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.source_input)
                         .desired_width(f32::INFINITY)
                         .margin(Margin::symmetric(10, 8))
-                        .hint_text("发送端 IP，如 192.168.1.5 或 IP:端口"),
+                        .hint_text(tr(
+                            lang,
+                            "发送端 IP，如 192.168.1.5 或 IP:端口",
+                            "Source IP, e.g. 192.168.1.5 or IP:port",
+                        )),
                 );
                 ui.add_space(10.0);
-                field_label(ui, "自动发现（同一局域网 / 热点）");
+                field_label(ui, tr(lang, "自动发现（同一局域网 / 热点）", "Auto-discovery (same LAN / hotspot)"));
                 if let Some(err) = self.engine.discovery_error.clone() {
+                    let err = i18n::localize_text(lang, &err);
                     ui.label(RichText::new(err).size(11.5).color(palette::AMBER));
                     ui.add_space(4.0);
                 }
@@ -921,9 +996,13 @@ impl AudioSyncApp {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
-                                RichText::new("未发现发送端：请确认对方已开始会话、与本机处于同一 Wi-Fi，并关闭 AP 隔离 / VPN；也可直接手动输入地址。")
-                                    .size(12.0)
-                                    .color(palette::MUTED),
+                                RichText::new(tr(
+                                    lang,
+                                    "未发现发送端：请确认对方已开始会话、与本机处于同一 Wi-Fi，并关闭 AP 隔离 / VPN；也可直接手动输入地址。",
+                                    "No source found: make sure the source has started a session, is on the same Wi-Fi, and AP isolation / VPN is off. You can also enter the address manually.",
+                                ))
+                                .size(12.0)
+                                .color(palette::MUTED),
                             );
                         });
                 } else {
@@ -965,9 +1044,13 @@ impl AudioSyncApp {
                                     });
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.label(
-                                            RichText::new(if selected { "已选择" } else { "填入" })
-                                                .size(12.0)
-                                                .color(palette::ACCENT),
+                                            RichText::new(if selected {
+                                                tr(lang, "已选择", "Selected")
+                                            } else {
+                                                tr(lang, "填入", "Use")
+                                            })
+                                            .size(12.0)
+                                            .color(palette::ACCENT),
                                         );
                                     });
                                 });
@@ -994,13 +1077,14 @@ impl AudioSyncApp {
                     }
                 }
                 ui.add_space(8.0);
-                field_label(ui, "音频输出设备");
+                field_label(ui, tr(lang, "音频输出设备", "Audio output device"));
+                let default_label = tr(lang, "默认输出设备", "Default output device");
                 let selected_text = self
                     .sink_device
                     .clone()
-                    .unwrap_or_else(|| "默认输出设备".to_string());
+                    .unwrap_or_else(|| default_label.to_string());
                 full_combo(ui, "sink_device", selected_text, |ui| {
-                    ui.selectable_value(&mut self.sink_device, None, "默认输出设备");
+                    ui.selectable_value(&mut self.sink_device, None, default_label);
                     for d in &self.sink_devices {
                         ui.selectable_value(&mut self.sink_device, Some(d.clone()), d);
                     }
@@ -1009,10 +1093,22 @@ impl AudioSyncApp {
 
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if painted_button(ui, "开始会话", BtnKind::Primary, !running, 128.0) {
+                if painted_button(
+                    ui,
+                    tr(lang, "开始会话", "Start session"),
+                    BtnKind::Primary,
+                    !running,
+                    128.0,
+                ) {
                     self.start_receiver();
                 }
-                if painted_button(ui, "停止会话", BtnKind::Danger, running, 112.0) {
+                if painted_button(
+                    ui,
+                    tr(lang, "停止会话", "Stop session"),
+                    BtnKind::Danger,
+                    running,
+                    112.0,
+                ) {
                     self.engine.stop_receiver();
                     self.ui_error.clear();
                     self.last_discovery_attempt = -100.0;
@@ -1023,46 +1119,50 @@ impl AudioSyncApp {
         // 使用提示
         card(ui, |ui| {
             ui.label(
-                RichText::new("连接提示")
+                RichText::new(tr(lang, "连接提示", "Tips"))
                     .size(13.0)
                     .strong()
                     .color(palette::TEXT),
             );
             ui.add_space(8.0);
             ui.label(
-                RichText::new("• 接收端与发送端需处于同一局域网 / 热点，推荐使用自动发现。\n• 若发现不到，请手动输入发送端「本机 IP」或 本机IP:端口。\n• 延迟 D 由发送端根据各接收端反馈自动协商。")
-                    .size(12.0)
-                    .color(palette::MUTED),
+                RichText::new(tr(
+                    lang,
+                    "• 接收端与发送端需处于同一局域网 / 热点，推荐使用自动发现。\n• 若发现不到，请手动输入发送端「本机 IP」或 本机IP:端口。\n• 延迟 D 由发送端根据各接收端反馈自动协商。",
+                    "• Receiver and source must be on the same LAN / hotspot; auto-discovery is recommended.\n• If discovery fails, enter the source's IP or IP:port manually.\n• Session delay D is negotiated by the source from receiver feedback.",
+                ))
+                .size(12.0)
+                .color(palette::MUTED),
             );
         });
     }
 
     fn receiver_right(&self, ui: &mut egui::Ui) {
+        let lang = self.lang;
         let Some(receiver) = self.engine.receiver.as_ref() else {
             card(ui, |ui| {
-                card_header(ui, "会话状态");
-                empty_state(
-                    ui,
-                    "尚未开始会话",
-                    &[
+                card_header(ui, tr(lang, "会话状态", "Session status"));
+                let lines: [&str; 2] = if lang == Lang::Zh {
+                    [
                         "从左侧选择已发现的发送端，或手动输入源地址",
                         "选择音频输出设备后点击「开始会话」",
-                    ],
-                );
+                    ]
+                } else {
+                    [
+                        "Pick a discovered source on the left, or enter its address manually",
+                        "Choose an audio output device, then click \"Start session\"",
+                    ]
+                };
+                empty_state(ui, tr(lang, "尚未开始会话", "No active session"), &lines);
             });
             return;
         };
         let st = receiver.status();
-        let (state_color, state_text) = match st.state {
-            crate::receiver_session::ReceiverState::Connected => {
-                (palette::GREEN, st.state.display_name())
-            }
-            crate::receiver_session::ReceiverState::Reconnecting => {
-                (palette::AMBER, st.state.display_name())
-            }
-            crate::receiver_session::ReceiverState::Connecting => {
-                (palette::VIOLET, st.state.display_name())
-            }
+        let state_text = i18n::receiver_state(lang, st.state);
+        let state_color = match st.state {
+            crate::receiver_session::ReceiverState::Connected => palette::GREEN,
+            crate::receiver_session::ReceiverState::Reconnecting => palette::AMBER,
+            crate::receiver_session::ReceiverState::Connecting => palette::VIOLET,
         };
         let sync_color = if st.sync_error_ms.abs() <= 15 {
             palette::GREEN
@@ -1073,7 +1173,12 @@ impl AudioSyncApp {
         };
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("会话状态").size(15.0).strong().color(palette::TEXT));
+                ui.label(
+                    RichText::new(tr(lang, "会话状态", "Session status"))
+                        .size(15.0)
+                        .strong()
+                        .color(palette::TEXT),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     status_chip(ui, state_text, state_color);
                 });
@@ -1083,7 +1188,7 @@ impl AudioSyncApp {
                 ui,
                 &[
                     Tile {
-                        label: "延迟 D",
+                        label: tr(lang, "延迟 D", "Delay D"),
                         value: format!("{}", st.delay_ms),
                         unit: "ms",
                         color: palette::ACCENT,
@@ -1095,9 +1200,9 @@ impl AudioSyncApp {
                         color: palette::TEXT,
                     },
                     Tile {
-                        label: "缓冲帧数",
+                        label: tr(lang, "缓冲帧数", "Buffered"),
                         value: format!("{}", st.buffered_frames),
-                        unit: "帧",
+                        unit: tr(lang, "帧", "frames"),
                         color: palette::TEXT,
                     },
                 ],
@@ -1106,19 +1211,19 @@ impl AudioSyncApp {
                 ui,
                 &[
                     Tile {
-                        label: "建议延迟",
+                        label: tr(lang, "建议延迟", "Suggested"),
                         value: format!("{}", st.suggested_delay_ms),
                         unit: "ms",
                         color: palette::TEXT,
                     },
                     Tile {
-                        label: "同步误差",
+                        label: tr(lang, "同步误差", "Sync error"),
                         value: format!("{}", st.sync_error_ms),
                         unit: "ms",
                         color: sync_color,
                     },
                     Tile {
-                        label: "抖动",
+                        label: tr(lang, "抖动", "Jitter"),
                         value: format!("{}", st.jitter_ms),
                         unit: "ms",
                         color: palette::TEXT,
@@ -1127,39 +1232,55 @@ impl AudioSyncApp {
             );
             if !st.message.is_empty() {
                 ui.add_space(4.0);
-                banner(ui, &format!("提示：{}", st.message), palette::AMBER);
+                let msg = i18n::localize_text(lang, &st.message);
+                let text = match lang {
+                    Lang::Zh => format!("提示：{msg}"),
+                    Lang::En => format!("Notice: {msg}"),
+                };
+                banner(ui, &text, palette::AMBER);
             }
             divider(ui);
+            let frames = tr(lang, "帧", "frames");
+            let quality = i18n::quality_name(lang, st.quality).to_string();
+            let transport = i18n::transport_text(lang, &st.multicast_text);
             let rows: Vec<(&str, String, Color32)> = vec![
                 (
-                    "时钟同步",
-                    if st.clock_ready { "已就绪".to_string() } else { "同步中…".to_string() },
+                    tr(lang, "时钟同步", "Clock sync"),
+                    if st.clock_ready {
+                        tr(lang, "已就绪", "Ready").to_string()
+                    } else {
+                        tr(lang, "同步中…", "Syncing…").to_string()
+                    },
                     if st.clock_ready { palette::GREEN } else { palette::AMBER },
                 ),
-                ("当前音质", st.quality.display_name().to_string(), palette::TEXT),
+                (tr(lang, "当前音质", "Quality"), quality, palette::TEXT),
                 (
-                    "编码 / 码率",
+                    tr(lang, "编码 / 码率", "Codec / bitrate"),
                     format!("{} · {} kbps · {} ms", st.codec_name, st.bitrate_kbps, st.frame_duration_ms),
                     palette::TEXT,
                 ),
-                ("传输方式", st.multicast_text.clone(), palette::TEXT),
+                (tr(lang, "传输方式", "Transport"), transport, palette::TEXT),
                 (
-                    "已接收 / 已播放",
-                    format!("{} / {} 帧", st.received_frames, st.played_frames),
+                    tr(lang, "已接收 / 已播放", "Received / played"),
+                    format!("{} / {} {}", st.received_frames, st.played_frames, frames),
                     palette::TEXT,
                 ),
                 (
-                    "迟到 / 丢包",
-                    format!("{} / {} 帧", st.late_frames, st.loss_frames),
+                    tr(lang, "迟到 / 丢包", "Late / lost"),
+                    format!("{} / {} {}", st.late_frames, st.loss_frames, frames),
                     palette::TEXT,
                 ),
                 (
-                    "欠载 / 重连",
+                    tr(lang, "欠载 / 重连", "Underruns / reconnects"),
                     format!("{} / {}", st.underruns, st.reconnect_count),
                     palette::TEXT,
                 ),
-                ("本机地址", format!("{}:{}", st.local_ip, st.local_port), palette::TEXT),
-                ("源地址", st.source_text.clone(), palette::TEXT),
+                (
+                    tr(lang, "本机地址", "Local address"),
+                    format!("{}:{}", st.local_ip, st.local_port),
+                    palette::TEXT,
+                ),
+                (tr(lang, "源地址", "Source address"), st.source_text.clone(), palette::TEXT),
                 ("peerId", format!("{}", st.peer_id), palette::TEXT),
             ];
             info_list(ui, &rows);
@@ -1194,57 +1315,80 @@ impl AudioSyncApp {
     }
 
     fn source_left(&mut self, ui: &mut egui::Ui, running: bool) {
+        let lang = self.lang;
         card(ui, |ui| {
-            card_header(ui, "会话设置");
+            card_header(ui, tr(lang, "会话设置", "Session settings"));
             if running {
                 ui.label(
-                    RichText::new("会话运行中，修改设置需先停止会话")
-                        .size(11.5)
-                        .color(palette::AMBER),
+                    RichText::new(tr(
+                        lang,
+                        "会话运行中，修改设置需先停止会话",
+                        "Session running — stop the session to change settings",
+                    ))
+                    .size(11.5)
+                    .color(palette::AMBER),
                 );
                 ui.add_space(6.0);
             }
             ui.add_enabled_ui(!running, |ui| {
-                field_label(ui, "音质");
+                field_label(ui, tr(lang, "音质", "Quality"));
                 segmented_container(ui, |ui| {
                     for q in AudioQuality::ALL {
-                        if painted_toggle(ui, q.display_name(), self.quality == q, true, 72.0) {
+                        if painted_toggle(ui, i18n::quality_name(lang, q), self.quality == q, true, 72.0) {
                             self.quality = q;
                         }
                     }
                 });
                 ui.add_space(5.0);
-                ui.label(
-                    RichText::new(format!(
+                let codec_label = if self.quality.is_pcm() {
+                    tr(lang, "PCM 直通", "PCM passthrough")
+                } else {
+                    "Opus"
+                };
+                let detail = match lang {
+                    Lang::Zh => format!(
                         "{} kbps · {} ms / 帧 · {}",
                         self.quality.bitrate_kbps(),
                         self.quality.frame_duration_ms(),
-                        if self.quality.is_pcm() { "PCM 直通" } else { "Opus" }
-                    ))
-                    .size(11.5)
-                    .color(palette::MUTED),
-                );
+                        codec_label
+                    ),
+                    Lang::En => format!(
+                        "{} kbps · {} ms/frame · {}",
+                        self.quality.bitrate_kbps(),
+                        self.quality.frame_duration_ms(),
+                        codec_label
+                    ),
+                };
+                ui.label(RichText::new(detail).size(11.5).color(palette::MUTED));
                 ui.add_space(12.0);
 
-                field_label(ui, "传输方式");
+                field_label(ui, tr(lang, "传输方式", "Transport"));
                 segmented_container(ui, |ui| {
                     for p in TransportPolicy::ALL {
-                        if painted_toggle(ui, p.display_name(), self.policy == p, true, 84.0) {
+                        if painted_toggle(ui, i18n::policy_name(lang, p), self.policy == p, true, 84.0) {
                             self.policy = p;
                         }
                     }
                 });
                 ui.add_space(5.0);
                 ui.label(
-                    RichText::new("自动：优先组播，异常自动回退单播")
-                        .size(11.5)
-                        .color(palette::MUTED),
+                    RichText::new(tr(
+                        lang,
+                        "自动：优先组播，异常自动回退单播",
+                        "Auto: prefer multicast, fall back to unicast on errors",
+                    ))
+                    .size(11.5)
+                    .color(palette::MUTED),
                 );
                 ui.add_space(12.0);
 
-                field_label(ui, "音频采集源");
+                field_label(ui, tr(lang, "音频采集源", "Audio capture source"));
                 segmented_container(ui, |ui| {
-                    let sys_label = if cfg!(windows) { "系统声音" } else { "系统监听" };
+                    let sys_label = if cfg!(windows) {
+                        tr(lang, "系统声音", "System audio")
+                    } else {
+                        tr(lang, "系统监听", "System monitor")
+                    };
                     if painted_toggle(
                         ui,
                         sys_label,
@@ -1256,7 +1400,7 @@ impl AudioSyncApp {
                     }
                     if painted_toggle(
                         ui,
-                        "测试音源",
+                        tr(lang, "测试音源", "Test tone"),
                         self.capture_choice == CaptureChoice::Tone,
                         true,
                         104.0,
@@ -1273,7 +1417,7 @@ impl AudioSyncApp {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             toggle_switch(ui, &mut self.local_sync, true);
                             ui.label(
-                                RichText::new("本机延迟同步播放")
+                                RichText::new(tr(lang, "本机延迟同步播放", "Local delayed playback"))
                                     .size(13.0)
                                     .color(palette::TEXT),
                             );
@@ -1281,72 +1425,111 @@ impl AudioSyncApp {
                         ui.add_space(5.0);
                         if self.local_sync {
                             ui.label(
-                                RichText::new("按会话延迟 D 在本机延迟播放，使 Windows 本机声音与手机等接收端同步；采集期间会临时压低其他应用的原声音量（默认输出设备），停止会话后自动恢复。")
-                                    .size(11.5)
-                                    .color(palette::MUTED),
+                                RichText::new(tr(
+                                    lang,
+                                    "按会话延迟 D 在本机延迟播放，使 Windows 本机声音与手机等接收端同步；采集期间会临时压低其他应用的原声音量（默认输出设备），停止会话后自动恢复。",
+                                    "Play captured system audio locally after session delay D so this PC stays in sync with phones and other receivers. Other apps' original volume on the default output device is temporarily lowered during capture and restored when the session stops.",
+                                ))
+                                .size(11.5)
+                                .color(palette::MUTED),
                             );
                         } else {
+                            let default_label = tr(lang, "默认输出设备", "Default output device");
                             let selected = self
                                 .capture_device_index
                                 .and_then(|i| self.loopback_devices.get(i).cloned())
-                                .unwrap_or_else(|| "默认输出设备".to_string());
+                                .map(|d| i18n::device_label(lang, &d))
+                                .unwrap_or_else(|| default_label.to_string());
                             full_combo(ui, "loopback_device", selected, |ui| {
-                                ui.selectable_value(&mut self.capture_device_index, None, "默认输出设备");
+                                ui.selectable_value(&mut self.capture_device_index, None, default_label);
                                 for (i, d) in self.loopback_devices.iter().enumerate() {
-                                    ui.selectable_value(&mut self.capture_device_index, Some(i), d);
+                                    ui.selectable_value(
+                                        &mut self.capture_device_index,
+                                        Some(i),
+                                        i18n::device_label(lang, d),
+                                    );
                                 }
                             });
                             ui.add_space(5.0);
                             ui.label(
-                                RichText::new("未开启本机同步：本机原声立即出声，会比接收端提前约延迟 D，且与其他应用会同时出声。")
-                                    .size(11.5)
-                                    .color(palette::MUTED),
+                                RichText::new(tr(
+                                    lang,
+                                    "未开启本机同步：本机原声立即出声，会比接收端提前约延迟 D，且与其他应用会同时出声。",
+                                    "Local sync disabled: this PC's audio plays immediately and will be ahead of receivers by about delay D, mixed with other apps' audio.",
+                                ))
+                                .size(11.5)
+                                .color(palette::MUTED),
                             );
                         }
                     }
                     #[cfg(not(windows))]
                     {
+                        let default_label = tr(lang, "默认输入设备", "Default input device");
                         let selected = self
                             .input_device
                             .clone()
-                            .unwrap_or_else(|| "默认输入设备".to_string());
+                            .unwrap_or_else(|| default_label.to_string());
                         full_combo(ui, "monitor_device", selected, |ui| {
-                            ui.selectable_value(&mut self.input_device, None, "默认输入设备");
+                            ui.selectable_value(&mut self.input_device, None, default_label);
                             for d in &self.input_devices {
                                 ui.selectable_value(&mut self.input_device, Some(d.clone()), d);
                             }
                         });
                         ui.add_space(5.0);
                         ui.label(
-                            RichText::new("Linux 请选择「Monitor of …」监听源以采集系统声音（PulseAudio / PipeWire）。")
-                                .size(11.5)
-                                .color(palette::MUTED),
+                            RichText::new(tr(
+                                lang,
+                                "Linux 请选择「Monitor of …」监听源以采集系统声音（PulseAudio / PipeWire）。",
+                                "On Linux choose a \"Monitor of ...\" source to capture system audio (PulseAudio / PipeWire).",
+                            ))
+                            .size(11.5)
+                            .color(palette::MUTED),
                         );
                     }
                 } else {
                     ui.label(
-                        RichText::new("内置 440Hz / 660Hz 测试音源，用于验证链路与同步，不采集系统声音或麦克风。")
-                            .size(11.5)
-                            .color(palette::MUTED),
+                        RichText::new(tr(
+                            lang,
+                            "内置 440Hz / 660Hz 测试音源，用于验证链路与同步，不采集系统声音或麦克风。",
+                            "Built-in 440Hz / 660Hz test tone for link and sync verification; does not capture system audio or a microphone.",
+                        ))
+                        .size(11.5)
+                        .color(palette::MUTED),
                     );
                 }
                 ui.add_space(12.0);
 
-                field_label(ui, "设备名");
+                field_label(ui, tr(lang, "设备名", "Device name"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.device_name)
                         .desired_width(f32::INFINITY)
                         .margin(Margin::symmetric(10, 8))
-                        .hint_text("显示在接收端自动发现列表中的名称"),
+                        .hint_text(tr(
+                            lang,
+                            "显示在接收端自动发现列表中的名称",
+                            "Name shown in receivers' discovery list",
+                        )),
                 );
             });
 
             ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if painted_button(ui, "开始会话", BtnKind::Primary, !running, 128.0) {
+                if painted_button(
+                    ui,
+                    tr(lang, "开始会话", "Start session"),
+                    BtnKind::Primary,
+                    !running,
+                    128.0,
+                ) {
                     self.start_source();
                 }
-                if painted_button(ui, "停止会话", BtnKind::Danger, running, 112.0) {
+                if painted_button(
+                    ui,
+                    tr(lang, "停止会话", "Stop session"),
+                    BtnKind::Danger,
+                    running,
+                    112.0,
+                ) {
                     self.engine.stop_source();
                     self.ui_error.clear();
                 }
@@ -1355,25 +1538,39 @@ impl AudioSyncApp {
     }
 
     fn source_right(&self, ui: &mut egui::Ui) {
+        let lang = self.lang;
         let Some(source) = self.engine.source.as_ref() else {
             card(ui, |ui| {
-                card_header(ui, "会话状态");
-                empty_state(
-                    ui,
-                    "尚未开始会话",
-                    &[
+                card_header(ui, tr(lang, "会话状态", "Session status"));
+                let lines: [&str; 2] = if lang == Lang::Zh {
+                    [
                         "在左侧选择音质、传输方式与采集源",
                         "点击「开始会话」后，接收端可通过自动发现或地址连接",
-                    ],
-                );
+                    ]
+                } else {
+                    [
+                        "Choose quality, transport, and capture source on the left",
+                        "After clicking \"Start session\", receivers can connect via discovery or address",
+                    ]
+                };
+                empty_state(ui, tr(lang, "尚未开始会话", "No active session"), &lines);
             });
             return;
         };
         let st = source.status();
         let (recv_color, recv_text) = if st.receiver_count > 0 {
-            (palette::GREEN, format!("已连接 {} 台", st.receiver_count))
+            (
+                palette::GREEN,
+                match lang {
+                    Lang::Zh => format!("已连接 {} 台", st.receiver_count),
+                    Lang::En => format!("{} connected", st.receiver_count),
+                },
+            )
         } else {
-            (palette::AMBER, "等待接收端".to_string())
+            (
+                palette::AMBER,
+                tr(lang, "等待接收端", "Waiting for receivers").to_string(),
+            )
         };
         let drop_color = if st.dropped_frames > 0 {
             palette::AMBER
@@ -1392,7 +1589,12 @@ impl AudioSyncApp {
         };
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("会话状态").size(15.0).strong().color(palette::TEXT));
+                ui.label(
+                    RichText::new(tr(lang, "会话状态", "Session status"))
+                        .size(15.0)
+                        .strong()
+                        .color(palette::TEXT),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     status_chip(ui, &recv_text, recv_color);
                 });
@@ -1402,21 +1604,21 @@ impl AudioSyncApp {
                 ui,
                 &[
                     Tile {
-                        label: "延迟 D",
+                        label: tr(lang, "延迟 D", "Delay D"),
                         value: format!("{}", st.delay_ms),
                         unit: "ms",
                         color: palette::ACCENT,
                     },
                     Tile {
-                        label: "接收端",
+                        label: tr(lang, "接收端", "Receivers"),
                         value: format!("{}", st.receiver_count),
-                        unit: "台",
+                        unit: tr(lang, "台", ""),
                         color: if st.receiver_count > 0 { palette::GREEN } else { palette::MUTED },
                     },
                     Tile {
-                        label: "已发送帧",
+                        label: tr(lang, "已发送帧", "Sent"),
                         value: format!("{}", st.sent_frames),
-                        unit: "帧",
+                        unit: tr(lang, "帧", "frames"),
                         color: palette::TEXT,
                     },
                 ],
@@ -1425,55 +1627,83 @@ impl AudioSyncApp {
                 ui,
                 &[
                     Tile {
-                        label: "丢帧",
+                        label: tr(lang, "丢帧", "Dropped"),
                         value: format!("{}", st.dropped_frames),
-                        unit: "帧",
+                        unit: tr(lang, "帧", "frames"),
                         color: drop_color,
                     },
                     Tile {
-                        label: "本机同步",
-                        value: if st.local_monitor { "已开启".to_string() } else { "未开启".to_string() },
+                        label: tr(lang, "本机同步", "Local sync"),
+                        value: if st.local_monitor {
+                            tr(lang, "已开启", "On").to_string()
+                        } else {
+                            tr(lang, "未开启", "Off").to_string()
+                        },
                         unit: "",
                         color: sync_color,
                     },
                     Tile {
-                        label: "压低应用",
+                        label: tr(lang, "压低应用", "Ducked apps"),
                         value: format!("{}", st.ducked_sessions),
-                        unit: "个",
+                        unit: tr(lang, "个", "apps"),
                         color: duck_color,
                     },
                 ],
             );
             if !st.message.is_empty() {
                 ui.add_space(4.0);
-                banner(ui, &st.message, palette::AMBER);
+                let msg = i18n::localize_text(lang, &st.message);
+                banner(ui, &msg, palette::AMBER);
             }
             divider(ui);
+            let quality = i18n::quality_name(lang, st.quality).to_string();
+            let transport = i18n::transport_text(lang, &st.multicast_text);
             let rows: Vec<(&str, String, Color32)> = vec![
-                ("当前音质", st.quality.display_name().to_string(), palette::TEXT),
+                (tr(lang, "当前音质", "Quality"), quality, palette::TEXT),
                 (
-                    "编码 / 码率",
+                    tr(lang, "编码 / 码率", "Codec / bitrate"),
                     format!("{} · {} kbps · {} ms", st.codec_name, st.bitrate_kbps, st.frame_duration_ms),
                     palette::TEXT,
                 ),
-                ("传输方式", st.multicast_text.clone(), palette::TEXT),
-                ("本机地址", format!("{}:{}", st.local_ip, st.audio_port), palette::TEXT),
-                ("设备名", st.device_name.clone(), palette::TEXT),
+                (tr(lang, "传输方式", "Transport"), transport, palette::TEXT),
+                (
+                    tr(lang, "本机地址", "Local address"),
+                    format!("{}:{}", st.local_ip, st.audio_port),
+                    palette::TEXT,
+                ),
+                (tr(lang, "设备名", "Device name"), st.device_name.clone(), palette::TEXT),
             ];
             info_list(ui, &rows);
             ui.add_space(2.0);
-            ui.label(RichText::new("采集源").size(11.5).color(palette::MUTED));
+            ui.label(
+                RichText::new(tr(lang, "采集源", "Capture source"))
+                    .size(11.5)
+                    .color(palette::MUTED),
+            );
             ui.add_space(2.0);
-            ui.label(RichText::new(&st.capture_label).size(12.5).color(palette::TEXT));
+            ui.label(
+                RichText::new(i18n::capture_label(lang, &st.capture_label))
+                    .size(12.5)
+                    .color(palette::TEXT),
+            );
         });
 
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("接收端列表").size(15.0).strong().color(palette::TEXT));
+                ui.label(
+                    RichText::new(tr(lang, "接收端列表", "Receivers"))
+                        .size(15.0)
+                        .strong()
+                        .color(palette::TEXT),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let count_text = match lang {
+                        Lang::Zh => format!("{} 台", st.peers.len()),
+                        Lang::En => format!("{}", st.peers.len()),
+                    };
                     status_chip(
                         ui,
-                        &format!("{} 台", st.peers.len()),
+                        &count_text,
                         if st.peers.is_empty() { palette::MUTED } else { palette::GREEN },
                     );
                 });
@@ -1481,9 +1711,13 @@ impl AudioSyncApp {
             ui.add_space(10.0);
             if st.peers.is_empty() {
                 ui.label(
-                    RichText::new("暂无接收端：请在 Android 接收端中自动发现本机，或手动输入上方「本机地址」连接。")
-                        .size(12.5)
-                        .color(palette::MUTED),
+                    RichText::new(tr(
+                        lang,
+                        "暂无接收端：请在 Android 接收端中自动发现本机，或手动输入上方「本机地址」连接。",
+                        "No receivers yet: discover this PC in the Android receiver app, or enter the local address above manually.",
+                    ))
+                    .size(12.5)
+                    .color(palette::MUTED),
                 );
                 return;
             }
@@ -1510,20 +1744,27 @@ impl AudioSyncApp {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 status_chip(
                                     ui,
-                                    if p.mcast_confirmed { "组播已确认" } else { "组播未确认" },
+                                    if p.mcast_confirmed {
+                                        tr(lang, "组播已确认", "Multicast confirmed")
+                                    } else {
+                                        tr(lang, "组播未确认", "Multicast unconfirmed")
+                                    },
                                     if p.mcast_confirmed { palette::GREEN } else { palette::AMBER },
                                 );
                             });
                         });
                         ui.add_space(5.0);
-                        ui.label(
-                            RichText::new(format!(
+                        let detail = match lang {
+                            Lang::Zh => format!(
                                 "RTT {} ms · 丢帧 {} · 迟到 {} · 缓冲 {} 帧 · 组播窗 {} 帧",
                                 p.rtt_ms, p.loss_frames, p.late_frames, p.buffered_frames, p.multicast_rx_frames
-                            ))
-                            .size(11.5)
-                            .color(palette::MUTED),
-                        );
+                            ),
+                            Lang::En => format!(
+                                "RTT {} ms · Lost {} · Late {} · Buffered {} frames · Multicast window {} frames",
+                                p.rtt_ms, p.loss_frames, p.late_frames, p.buffered_frames, p.multicast_rx_frames
+                            ),
+                        };
+                        ui.label(RichText::new(detail).size(11.5).color(palette::MUTED));
                     });
                 ui.add_space(8.0);
             }

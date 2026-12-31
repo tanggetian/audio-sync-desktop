@@ -1,6 +1,6 @@
 # Audio Sync for desktop
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue)](../../releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue)](../../releases/latest)
 ![Platform](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?logo=windows&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-1.80%2B-000000?logo=rust&logoColor=white)
 [![License: GPLNC-1.0](https://img.shields.io/badge/license-GPLNC--1.0-blue.svg)](LICENSE)
@@ -14,7 +14,13 @@ Audio Sync for desktop（音频同步桌面端）是音频同步（Audio Sync）
   &nbsp;&nbsp;&nbsp;
   <img src="docs/images/receiver.png" width="430" alt="接收端界面" />
 </p>
-<p align="center"><sub>发送端（左）与接收端（右）界面</sub></p>
+<p align="center"><sub>发送端（左）与接收端（右）界面（简体中文）</sub></p>
+<p align="center">
+  <img src="docs/images/source-en.png" width="430" alt="Source UI (English)" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/images/receiver-en.png" width="430" alt="Receiver UI (English)" />
+</p>
+<p align="center"><sub>English UI</sub></p>
 
 ## 目录
 
@@ -47,13 +53,14 @@ Audio Sync for desktop（音频同步桌面端）是音频同步（Audio Sync）
   - 解码支持 **Opus（高 / 标准 / 省流）**、**PCM 无损（5ms 子帧）**、**ADPCM 兜底**。
   - 组播 / 单播：加入会话组播组、应答组播探测、按源端指令切换或回退单播。
   - 输出设备要求支持 48kHz 立体声，兼容常见采样格式（F32 / I16 / I32 / U8 等），自动选择高质量格式；界面指标面板显示状态、延迟 D、建议延迟、RTT、缓冲帧数、同步误差、收发帧数、迟到 / 丢包 / 欠载、音质与编码。
+- **多语言界面**：支持简体中文与 English，默认简体中文；顶部栏「中文 / English」可随时自由切换，界面文案、状态与提示实时切换，无需重启或重新开始会话。
 - **现代化界面**：深色主题，角色分段切换、卡片式设置、指标磁贴与状态徽标，宽屏双栏 / 窄屏单栏自适应。
 - **同机自检与诊断**：`audio-sync --selftest` 不依赖手机与声卡，内置测试音源经本机回环发送给接收端并解码录制，校验状态、帧数、丢包 / 欠载、音频能量与频率；`audio-sync --devices` 列出本机音频输出 / 输入设备与 Windows 回环采集设备。
 
 ## 下载与运行
 
 - **下载**：从 [Releases](../../releases/latest) 下载单个可执行文件：
-  - `audio-sync-v1.0.0-windows-x64.exe`：Windows 单文件版（约 8.1 MB），双击即可运行，无需安装。
+  - `audio-sync-v1.1.0-windows-x64.exe`：Windows 单文件版（约 8.6 MB，带应用图标），双击即可运行，无需安装。
 - **系统要求**：Windows 10（建议 1809 及以上）/ Windows 11，x64。发布版为单个 `audio-sync.exe`，仅依赖 Windows 系统 DLL（含系统自带的 msvcrt / OpenGL32 等），无需安装 VC++ 运行库或 MinGW 运行库。
 - **运行**：双击 `audio-sync.exe` 打开图形界面（启动不会弹出终端窗口）。首次运行如弹出 Windows 防火墙提示，请允许 **专用网络**（UDP 57421、57430），否则自动发现或连接会失败。
 - **命令行诊断**：在终端执行 `audio-sync.exe --version`、`audio-sync.exe --devices` 或 `audio-sync.exe --selftest all` 可查看版本、设备列表与同机自检结果。
@@ -138,6 +145,7 @@ Audio Sync for desktop（音频同步桌面端）是音频同步（Audio Sync）
 - **接收端组播卡顿 / 有杂音**：组播在 Wi‑Fi 上丢包或抖动较大时可能出现卡顿与杂音，自动模式下源端检测到持续丢包 / 迟到 / 欠载后会自动回退单播；追求稳定请直接在发送端选择「单播」。若界面「迟到 / 丢包 / 欠载」计数持续增长，通常说明无线网络质量不佳，可改用 5GHz、靠近路由器或降低音质档位。
 - **怎么选音质**：默认「标准 256k」适合大多数场景；想要更好音质可选「高 384k」；「无损」为 PCM 原始数据约 1.54Mbps / 接收端，建议 5GHz、设备不多时使用；网络拥挤或连接设备多时选「省流 128k」。
 - **发送端没有本机声音 / 其他应用没被压低**：Windows 本机延迟同步需要系统支持进程回环采集；不支持或启动失败时会自动回退为普通设备回环，并在界面提示「本机声音会比接收端提前约延迟 D」。其他应用需要在默认输出设备上发声；原本静音或音量极低的应用不会被再次压低。
+- **如何切换界面语言**：在顶部栏点击「中文 / English」即可实时切换，默认简体中文，不影响正在进行的会话。
 - **版本互通**：仅与 Android 端 **1.1.x（协议 v2）** 互通；不兼容 1.0.x。
 
 ## 已知限制

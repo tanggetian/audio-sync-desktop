@@ -28,7 +28,8 @@
 | `win_audio.rs` | —（Android 由系统处理） | Windows 会话压低：独立 MTA 线程每 300ms 枚举默认输出设备的音频会话，把其他应用的会话音量临时压到 0.002（约 -54dB）并记录原音量，停止时恢复；恢复文件 `%TEMP%\audio-sync-duck-recovery.txt` 用于异常退出后的下次启动恢复 |
 | `local_monitor.rs` | —（Android 用闹钟通道延迟回放） | Windows 本机延迟监听：把采集帧按「采集时刻 + 会话延迟 D − 输出延迟」提交到本进程默认输出设备；仅与进程回环采集配合（排除本进程树，避免自激回声）；监听线程提升为最高优先级并启用 1ms 定时器精度 |
 | `win_timing.rs` | — | Windows 定时与优先级辅助：`timeBeginPeriod(1)` 守卫（Drop 时恢复）与 `SetThreadPriority` 封装（播放/监听线程用 TIME_CRITICAL，UDP 线程用 HIGHEST） |
-| `ui.rs` | `ui/SyncScreen.kt` + `SyncViewModel.kt` | egui 界面（现代深色主题）：顶部栏（角色分段切换、运行状态徽标）、卡片式设置、指标磁贴、宽屏双栏 / 窄屏单栏自适应、发现列表与接收端卡片、Windows 本机延迟同步开关 |
+| `ui.rs` | `ui/SyncScreen.kt` + `SyncViewModel.kt` | egui 界面（现代深色主题）：顶部栏（角色分段切换、语言切换、运行状态徽标）、卡片式设置、指标磁贴、宽屏双栏 / 窄屏单栏自适应、发现列表与接收端卡片、Windows 本机延迟同步开关 |
+| `i18n.rs` | — | 界面多语言（简体中文 / English，默认简体中文）：静态文案与引擎状态 / 提示 / 错误文本的展示层翻译 |
 | `main.rs` | — | 入口：GUI / `--version` / `--help` / `--selftest` / `--devices`；Windows 发布版为 GUI 子系统（不弹终端窗口），CLI 模式附着父控制台输出 |
 
 ## 线程模型
