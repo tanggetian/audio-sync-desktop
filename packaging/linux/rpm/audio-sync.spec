@@ -25,7 +25,8 @@ install -Dm644 %{_sourcedir}/LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 install -Dm644 %{_sourcedir}/LICENSE.zh-CN %{buildroot}%{_licensedir}/%{name}/LICENSE.zh-CN
 
 %files
-%license LICENSE LICENSE.zh-CN
+%license %{_licensedir}/%{name}/LICENSE
+%license %{_licensedir}/%{name}/LICENSE.zh-CN
 %{_bindir}/audio-sync
 %{_datadir}/applications/io.github.tanggetian.audiosync.desktop
 %{_datadir}/icons/hicolor/256x256/apps/io.github.tanggetian.audiosync.png

@@ -113,12 +113,14 @@ build_deb() {
     "$stage/usr/share/icons/hicolor/256x256/apps" \
     "$stage/usr/share/metainfo" \
     "$stage/usr/share/doc/audio-sync"
-  chmod 755 "$stage/DEBIAN"
+  # 根目录与 DEBIAN 目录统一 755，避免 mktemp 默认 700 带进 deb 归档
+  chmod 755 "$stage" "$stage/DEBIAN"
   install -Dm755 "$BIN_PATH" "$stage/usr/bin/audio-sync"
   install -Dm644 "$DESKTOP_FILE" "$stage/usr/share/applications/$APP_ID.desktop"
   install -Dm644 "$ICON_FILE" "$stage/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
   install -Dm644 "$METAINFO_FILE" "$stage/usr/share/metainfo/$APP_ID.metainfo.xml"
   install -Dm644 "$ROOT_DIR/LICENSE" "$stage/usr/share/doc/audio-sync/LICENSE"
+  install -Dm644 "$ROOT_DIR/LICENSE.zh-CN" "$stage/usr/share/doc/audio-sync/LICENSE.zh-CN"
   cat >"$stage/DEBIAN/control" <<EOF
 Package: audio-sync
 Version: $VERSION
