@@ -7,6 +7,7 @@
 //! （首帧对齐墙钟，之后每帧严格 +20ms，偏差超过 200ms 才重新对齐），与 Android 端一致。
 
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -357,6 +358,9 @@ pub enum CaptureConfig {
     /// Windows WASAPI 回环采集输出设备（None=默认输出设备）。
     #[cfg(windows)]
     SystemLoopback { device_index: Option<usize> },
+    /// Linux PulseAudio / PipeWire 输出设备的 `.monitor` 源（None=默认输出设备）。
+    #[cfg(target_os = "linux")]
+    PulseLoopback { sink_name: Option<String> },
 }
 
 /// 按配置创建采集源。
@@ -367,6 +371,17 @@ pub fn create_capture(cfg: &CaptureConfig) -> Box<dyn CaptureSource> {
         #[cfg(windows)]
         CaptureConfig::SystemLoopback { device_index } => {
             Box::new(wasapi::WasapiLoopbackSource::new(*device_index))
+        }
+        #[cfg(target_os = "linux")]
+        CaptureConfig::PulseLoopback { sink_name } => {
+            if crate::linux_audio::is_available() {
+                Box::new(crate::linux_audio::PulseCaptureSource::new(
+                    sink_name.clone(),
+                    false,
+                ))
+            } else {
+                Box::new(CpalInputSource::new(sink_name.clone()))
+            }
         }
     }
 }

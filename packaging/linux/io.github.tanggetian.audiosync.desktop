@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Audio Sync for desktop
+Name[zh_CN]=音频同步桌面端
+GenericName=LAN Audio Sync
+GenericName[zh_CN]=局域网音频同步
+Comment=LAN Wi-Fi audio sync desktop app (receiver and source, protocol v2)
+Comment[zh_CN]=局域网音频同步桌面端（接收端与发送端，协议 v2）
+Exec=audio-sync
+Icon=io.github.tanggetian.audiosync
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Network;
+Keywords=audio;sync;lan;multicast;pulseaudio;pipewire;
+StartupWMClass=io.github.tanggetian.audiosync

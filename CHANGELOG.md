@@ -2,6 +2,21 @@
 
 > 各版本说明按时间倒序排列；版本号遵循语义化版本。
 
+## 1.2.0（2026-12-31）· Linux 支持
+
+### 新增与改进
+
+- **Linux 全面支持**：新增 PulseAudio / PipeWire（`pipewire-pulse`）音频后端，接收端、发送端与同机自检均可在 Linux x86_64 上运行；提供 6 种分发包：tar.gz、deb、rpm、AppImage、Arch Linux 包（`.pkg.tar.zst`，附 PKGBUILD）与 Flatpak。
+- **Linux 发送端无损本机延迟同步**：默认开启「本机延迟同步播放」，会话期间通过临时虚拟同步设备无损接管其他应用音频流，本机延迟监听固定到原物理输出设备，停止会话自动恢复（异常退出下次启动还原）；失败时自动回退为直接监听并提示。
+- Linux 线程实时优先级（`SCHED_RR` / `nice`）与系统 CJK 字体自动查找；Linux 新增界面文案同步支持简体中文 / English。
+- Linux 端应用标识、桌面入口、图标与包元数据统一为项目官方信息（`io.github.tanggetian.audiosync`）。
+- 修复 `src/main.rs` 注释中的异常字节。
+
+### 说明
+
+- 通信协议与 1.1.0 保持兼容（协议 v2，与 Android 端 1.1.x 互通）；Windows 版功能与 1.1.0 一致。
+- Linux 支持由 [Onlyacat233](https://github.com/Onlyacat233) 贡献（PR #1）。
+
 ## 1.1.0（2026-12-31）· 多语言支持
 
 ### 新增与改进

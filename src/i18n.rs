@@ -99,6 +99,16 @@ pub fn capture_label(lang: Lang, raw: &str) -> String {
             );
         }
     }
+    // Linux 无损接管后缀（虚拟同步回环）
+    if let Some((base, rest)) = raw.split_once("（本机同步监听中，无损接管 ") {
+        if let Some(count) = rest.strip_suffix(" 个应用）") {
+            return format!(
+                "{} (local sync monitoring, {} app(s) routed)",
+                capture_base_en(base),
+                count
+            );
+        }
+    }
     capture_base_en(raw)
 }
 
@@ -108,6 +118,10 @@ fn capture_base_en(s: &str) -> String {
         "默认输入/监听设备" => "Default input/monitor device".to_string(),
         "系统声音（默认输出设备回环）" => "System audio (default output device loopback)".to_string(),
         "系统声音（进程回环）" => "System audio (process loopback)".to_string(),
+        "系统声音（虚拟同步回环）" => "System audio (virtual sync loopback)".to_string(),
+        "系统声音（默认输出设备监听）" => {
+            "System audio (default output device monitor)".to_string()
+        }
         _ => {
             if let Some(rest) = s.strip_prefix("输入/监听设备：") {
                 return format!("Input/monitor device: {rest}");
@@ -115,6 +129,12 @@ fn capture_base_en(s: &str) -> String {
             if let Some(rest) = s.strip_prefix("系统声音（输出设备 #") {
                 if let Some(num) = rest.strip_suffix(" 回环）") {
                     return format!("System audio (output device #{num} loopback)");
+                }
+            }
+            // Linux 指定输出设备监听：系统声音（设备名）
+            if let Some(rest) = s.strip_prefix("系统声音（") {
+                if let Some(name) = rest.strip_suffix("）") {
+                    return format!("System audio ({name})");
                 }
             }
             // 其他设备名/文案保持原样
@@ -160,6 +180,25 @@ fn translate_segment(seg: &str) -> String {
         "进程回环激活超时" => return "Process loopback activation timed out".to_string(),
         "激活结果为空" => return "Activation result is empty".to_string(),
         "启动进程回环采集超时" => return "Process loopback capture start timed out".to_string(),
+        // Linux PulseAudio / PipeWire 后端错误
+        "PulseAudio 上下文为空" => return "PulseAudio context is null".to_string(),
+        "创建 PulseAudio 主循环失败" => return "Failed to create PulseAudio main loop".to_string(),
+        "创建 PulseAudio 上下文失败" => return "Failed to create PulseAudio context".to_string(),
+        "启动 PulseAudio 主循环失败" => return "Failed to start PulseAudio main loop".to_string(),
+        "没有可用的 PulseAudio/PipeWire 输出设备" => {
+            return "No PulseAudio/PipeWire output device available".to_string()
+        }
+        "PulseAudio 写入音频流失败" => return "Failed to write to PulseAudio stream".to_string(),
+        "本机延迟监听必须指定物理输出设备" => {
+            return "Local delayed monitor requires a physical output device".to_string()
+        }
+        "未指定虚拟监听源" => return "Virtual monitor source not specified".to_string(),
+        "加载虚拟同步设备 module-null-sink 失败" => {
+            return "Failed to load virtual sync device (module-null-sink)".to_string()
+        }
+        "虚拟同步设备创建后未就绪" => {
+            return "Virtual sync device is not ready after creation".to_string()
+        }
         "Opus 编码输入不足 20ms" => return "Opus encoder input is shorter than 20ms".to_string(),
         "会话压低线程启动超时" => return "Session ducker thread start timed out".to_string(),
         "没有可用的音频输出设备" => return "No audio output device available".to_string(),
@@ -205,6 +244,15 @@ fn translate_segment(seg: &str) -> String {
                     "Discovery port {port} bind failed ({err}); auto-discovery unavailable (manual connection still works)"
                 );
             }
+        }
+    }
+    // 本机同步回退提示（Linux 虚拟同步设备启动失败，回退为直接监听）
+    if let Some(rest) = s.strip_prefix("本机同步监听不可用（") {
+        if let Some(err) = rest.strip_suffix("），已回退为直接监听：本机声音会比接收端提前约延迟 D") {
+            return format!(
+                "Local sync playback unavailable ({}); fell back to direct monitoring: this device's audio will be ahead of receivers by about delay D",
+                translate_segment(err)
+            );
         }
     }
     // 本机同步回退提示
@@ -273,6 +321,17 @@ fn translate_segment(seg: &str) -> String {
         ("找不到音频输出设备：", "Audio output device not found: "),
         ("无法读取输出设备默认格式：", "Failed to read default output format: "),
         ("不支持的输出采样格式：", "Unsupported output sample format: "),
+        // Linux PulseAudio / PipeWire 后端错误前缀
+        ("连接 PulseAudio 失败：", "Failed to connect to PulseAudio: "),
+        ("PulseAudio 服务未就绪：", "PulseAudio service is not ready: "),
+        ("找不到输出设备：", "Output device not found: "),
+        ("创建 PulseAudio 播放流失败：", "Failed to create PulseAudio playback stream: "),
+        ("连接 PulseAudio 播放流失败：", "Failed to connect PulseAudio playback stream: "),
+        ("PulseAudio 播放流未就绪：", "PulseAudio playback stream is not ready: "),
+        ("创建 PulseAudio 采集流失败：", "Failed to create PulseAudio capture stream: "),
+        ("连接 PulseAudio 监听源失败：", "Failed to connect PulseAudio monitor source: "),
+        ("PulseAudio 采集流未就绪：", "PulseAudio capture stream is not ready: "),
+        ("设置默认输出设备失败：", "Failed to set default output device: "),
     ];
     for (zh, en) in PREFIXES {
         if let Some(rest) = s.strip_prefix(zh) {
@@ -343,5 +402,40 @@ mod tests {
             "Failed to start capture: No audio output device available"
         );
         assert_eq!(localize_text(Lang::Zh, "音频输出已停止"), "音频输出已停止");
+    }
+
+    #[test]
+    fn linux_text_is_translated() {
+        assert_eq!(
+            capture_label(Lang::En, "系统声音（虚拟同步回环）（本机同步监听中，无损接管 3 个应用）"),
+            "System audio (virtual sync loopback) (local sync monitoring, 3 app(s) routed)"
+        );
+        assert_eq!(
+            capture_label(Lang::En, "系统声音（默认输出设备监听）"),
+            "System audio (default output device monitor)"
+        );
+        assert_eq!(
+            capture_label(Lang::En, "系统声音（USB Audio (alsa_output.usb-1)）"),
+            "System audio (USB Audio (alsa_output.usb-1))"
+        );
+        assert_eq!(
+            localize_text(
+                Lang::En,
+                "本机同步监听不可用（找不到输出设备：USB Audio），已回退为直接监听：本机声音会比接收端提前约延迟 D"
+            ),
+            "Local sync playback unavailable (Output device not found: USB Audio); fell back to direct monitoring: this device's audio will be ahead of receivers by about delay D"
+        );
+        assert_eq!(
+            localize_text(Lang::En, "创建 PulseAudio 播放流失败：Connection refused"),
+            "Failed to create PulseAudio playback stream: Connection refused"
+        );
+        assert_eq!(
+            localize_text(Lang::En, "连接 PulseAudio 失败：No such file or directory"),
+            "Failed to connect to PulseAudio: No such file or directory"
+        );
+        assert_eq!(
+            localize_text(Lang::Zh, "本机同步监听不可用（未指定虚拟监听源），已回退为直接监听：本机声音会比接收端提前约延迟 D"),
+            "本机同步监听不可用（未指定虚拟监听源），已回退为直接监听：本机声音会比接收端提前约延迟 D"
+        );
     }
 }

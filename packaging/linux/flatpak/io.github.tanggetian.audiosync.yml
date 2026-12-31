@@ -1,0 +1,34 @@
+id: io.github.tanggetian.audiosync
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: audio-sync
+finish-args:
+  - --share=network
+  - --socket=pulseaudio
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+
+modules:
+  - name: audio-sync
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 audio-sync /app/bin/audio-sync
+      - install -Dm644 io.github.tanggetian.audiosync.desktop /app/share/applications/io.github.tanggetian.audiosync.desktop
+      - install -Dm644 io.github.tanggetian.audiosync.png /app/share/icons/hicolor/256x256/apps/io.github.tanggetian.audiosync.png
+      - install -Dm644 io.github.tanggetian.audiosync.metainfo.xml /app/share/metainfo/io.github.tanggetian.audiosync.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/io.github.tanggetian.audiosync/LICENSE
+    sources:
+      - type: file
+        path: ../../../target/release/audio-sync
+      - type: file
+        path: ../io.github.tanggetian.audiosync.desktop
+      - type: file
+        path: ../../../assets/app.png
+        dest-filename: io.github.tanggetian.audiosync.png
+      - type: file
+        path: ../io.github.tanggetian.audiosync.metainfo.xml
+      - type: file
+        path: ../../../LICENSE

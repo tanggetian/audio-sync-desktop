@@ -181,6 +181,8 @@ pub struct AudioSyncApp {
     input_device: Option<String>,
     #[allow(dead_code)]
     input_devices: Vec<String>,
+    #[allow(dead_code)]
+    pulse_available: bool,
     // 刷新节拍
     last_refresh_time: f64,
     last_discovery_attempt: f64,
@@ -193,9 +195,15 @@ impl AudioSyncApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_cjk_fonts(&cc.egui_ctx);
         configure_theme(&cc.egui_ctx);
-        // 恢复上次异常退出时遗留的压低音量记录
+        // 恢复上次异常退出时遗留的压低音量或虚拟同步设备记录
         #[cfg(windows)]
         crate::win_audio::recover_pending();
+        #[cfg(target_os = "linux")]
+        crate::linux_audio::recover_pending();
+        #[cfg(target_os = "linux")]
+        let pulse_available = crate::linux_audio::is_available();
+        #[cfg(not(target_os = "linux"))]
+        let pulse_available = false;
         let mut app = Self {
             engine: Engine::new(),
             role: RoleTab::Receiver,
@@ -207,11 +215,12 @@ impl AudioSyncApp {
             quality: AudioQuality::DEFAULT,
             policy: TransportPolicy::DEFAULT,
             capture_choice: CaptureChoice::System,
-            local_sync: cfg!(windows),
+            local_sync: cfg!(windows) || pulse_available,
             capture_device_index: None,
             loopback_devices: Vec::new(),
             input_device: None,
             input_devices: Vec::new(),
+            pulse_available,
             last_refresh_time: -100.0,
             last_discovery_attempt: -100.0,
             ui_error: String::new(),
@@ -239,6 +248,10 @@ impl AudioSyncApp {
         }
         #[cfg(not(windows))]
         {
+            #[cfg(target_os = "linux")]
+            {
+                self.pulse_available = crate::linux_audio::is_available();
+            }
             self.input_devices = crate::sink::list_input_devices();
             if let Some(sel) = &self.input_device {
                 if !self.input_devices.contains(sel) {
@@ -262,7 +275,19 @@ impl AudioSyncApp {
                         device_index: self.capture_device_index,
                     }
                 }
-                #[cfg(not(windows))]
+                #[cfg(target_os = "linux")]
+                {
+                    if self.pulse_available {
+                        CaptureConfig::PulseLoopback {
+                            sink_name: self.sink_device.clone(),
+                        }
+                    } else {
+                        CaptureConfig::InputDevice {
+                            device_name: self.input_device.clone(),
+                        }
+                    }
+                }
+                #[cfg(not(any(windows, target_os = "linux")))]
                 {
                     CaptureConfig::InputDevice {
                         device_name: self.input_device.clone(),
@@ -284,7 +309,7 @@ impl AudioSyncApp {
         };
         let opts = ReceiverOptions {
             source_addr: SocketAddr::new(IpAddr::V4(ip), hp.port),
-            sink: SinkConfig::Cpal {
+            sink: SinkConfig::Auto {
                 device_name: self.sink_device.clone(),
             },
             bind_port: AUDIO_PORT,
@@ -319,6 +344,12 @@ impl AudioSyncApp {
 
 impl eframe::App for AudioSyncApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "linux")]
+        if crate::linux_audio::should_terminate() {
+            self.engine.stop_all();
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
         let now = ui.input(|i| i.time);
         // 空闲时每 3 秒刷新设备列表
         if now - self.last_refresh_time >= 3.0 {
@@ -1384,7 +1415,7 @@ impl AudioSyncApp {
 
                 field_label(ui, tr(lang, "音频采集源", "Audio capture source"));
                 segmented_container(ui, |ui| {
-                    let sys_label = if cfg!(windows) {
+                    let sys_label = if cfg!(windows) || self.pulse_available {
                         tr(lang, "系统声音", "System audio")
                     } else {
                         tr(lang, "系统监听", "System monitor")
@@ -1464,27 +1495,74 @@ impl AudioSyncApp {
                     }
                     #[cfg(not(windows))]
                     {
-                        let default_label = tr(lang, "默认输入设备", "Default input device");
-                        let selected = self
-                            .input_device
-                            .clone()
-                            .unwrap_or_else(|| default_label.to_string());
-                        full_combo(ui, "monitor_device", selected, |ui| {
-                            ui.selectable_value(&mut self.input_device, None, default_label);
-                            for d in &self.input_devices {
-                                ui.selectable_value(&mut self.input_device, Some(d.clone()), d);
+                        // Linux（PulseAudio / PipeWire 可用时）：支持无损本机延迟同步；否则退回普通输入/监听设备
+                        if cfg!(target_os = "linux") && self.pulse_available {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                toggle_switch(ui, &mut self.local_sync, true);
+                                ui.label(
+                                    RichText::new(tr(lang, "本机延迟同步播放", "Local delayed playback"))
+                                        .size(13.0)
+                                        .color(palette::TEXT),
+                                );
+                            });
+                            ui.add_space(5.0);
+                            if self.local_sync {
+                                ui.label(
+                                    RichText::new(tr(
+                                        lang,
+                                        "按会话延迟 D 在本机延迟播放，使本机声音与手机等接收端同步；会话期间通过临时虚拟同步设备无损接管其他应用音频，停止后自动恢复。",
+                                        "Play locally after session delay D so this device stays in sync with phones and other receivers. During the session, other apps' audio is routed losslessly through a temporary virtual sync device and restored when the session stops.",
+                                    ))
+                                        .size(11.5)
+                                        .color(palette::MUTED),
+                                );
+                            } else {
+                                let default_label = tr(lang, "默认输出设备", "Default output device");
+                                let selected = self
+                                    .sink_device
+                                    .clone()
+                                    .unwrap_or_else(|| default_label.to_string());
+                                full_combo(ui, "pulse_loopback_device", selected, |ui| {
+                                    ui.selectable_value(&mut self.sink_device, None, default_label);
+                                    for d in &self.sink_devices {
+                                        ui.selectable_value(&mut self.sink_device, Some(d.clone()), d);
+                                    }
+                                });
+                                ui.add_space(5.0);
+                                ui.label(
+                                    RichText::new(tr(
+                                        lang,
+                                        "未开启本机同步：直接采集所选输出设备的系统声音，本机原声立即出声，会比接收端提前约延迟 D。",
+                                        "Local sync disabled: system audio is captured directly from the selected output device; local audio plays immediately and will be ahead of receivers by about delay D.",
+                                    ))
+                                        .size(11.5)
+                                        .color(palette::MUTED),
+                                );
                             }
-                        });
-                        ui.add_space(5.0);
-                        ui.label(
-                            RichText::new(tr(
-                                lang,
-                                "Linux 请选择「Monitor of …」监听源以采集系统声音（PulseAudio / PipeWire）。",
-                                "On Linux choose a \"Monitor of ...\" source to capture system audio (PulseAudio / PipeWire).",
-                            ))
-                            .size(11.5)
-                            .color(palette::MUTED),
-                        );
+                        } else {
+                            let default_label = tr(lang, "默认输入设备", "Default input device");
+                            let selected = self
+                                .input_device
+                                .clone()
+                                .unwrap_or_else(|| default_label.to_string());
+                            full_combo(ui, "monitor_device", selected, |ui| {
+                                ui.selectable_value(&mut self.input_device, None, default_label);
+                                for d in &self.input_devices {
+                                    ui.selectable_value(&mut self.input_device, Some(d.clone()), d);
+                                }
+                            });
+                            ui.add_space(5.0);
+                            ui.label(
+                                RichText::new(tr(
+                                    lang,
+                                    "Linux 请选择「Monitor of …」监听源以采集系统声音（PulseAudio / PipeWire）。",
+                                    "On Linux choose a \"Monitor of ...\" source to capture system audio (PulseAudio / PipeWire).",
+                                ))
+                                    .size(11.5)
+                                    .color(palette::MUTED),
+                            );
+                        }
                     }
                 } else {
                     ui.label(
@@ -1643,7 +1721,11 @@ impl AudioSyncApp {
                         color: sync_color,
                     },
                     Tile {
-                        label: tr(lang, "压低应用", "Ducked apps"),
+                        label: if cfg!(windows) {
+                            tr(lang, "压低应用", "Ducked apps")
+                        } else {
+                            tr(lang, "接管应用", "Routed apps")
+                        },
                         value: format!("{}", st.ducked_sessions),
                         unit: tr(lang, "个", "apps"),
                         color: duck_color,
@@ -1772,8 +1854,44 @@ impl AudioSyncApp {
     }
 }
 
-/// 从系统路径加载中文字体（Windows 微软雅黑/黑体/宋体；Linux Noto CJK/文泉驿等）。
+/// 从系统路径加载中文字体（Linux 优先 `fc-match` 动态发现，再回退常见路径；Windows 微软雅黑/黑体/宋体）。
 fn install_cjk_fonts(ctx: &egui::Context) {
+    let apply_font = |bytes: Vec<u8>| {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts
+            .font_data
+            .insert("cjk".to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "cjk".to_owned());
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .push("cjk".to_owned());
+        ctx.set_fonts(fonts);
+    };
+
+    #[cfg(target_os = "linux")]
+    for query in [":lang=zh-cn", ":lang=zh"] {
+        if let Ok(out) = std::process::Command::new("fc-match")
+            .args([query, "-f", "%{file}"])
+            .output()
+        {
+            if out.status.success() {
+                let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !path.is_empty() {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        apply_font(bytes);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     let candidates = [
         "C:\\Windows\\Fonts\\msyh.ttc",
         "C:\\Windows\\Fonts\\msyh.ttf",
@@ -1789,21 +1907,7 @@ fn install_cjk_fonts(ctx: &egui::Context) {
     ];
     for path in candidates {
         if let Ok(bytes) = std::fs::read(path) {
-            let mut fonts = egui::FontDefinitions::default();
-            fonts
-                .font_data
-                .insert("cjk".to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
-            fonts
-                .families
-                .entry(egui::FontFamily::Proportional)
-                .or_default()
-                .insert(0, "cjk".to_owned());
-            fonts
-                .families
-                .entry(egui::FontFamily::Monospace)
-                .or_default()
-                .push("cjk".to_owned());
-            ctx.set_fonts(fonts);
+            apply_font(bytes);
             return;
         }
     }
@@ -1811,11 +1915,16 @@ fn install_cjk_fonts(ctx: &egui::Context) {
 
 /// 启动图形界面。
 pub fn run_gui() -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1020.0, 760.0])
+        .with_min_inner_size([880.0, 620.0])
+        .with_app_id("io.github.tanggetian.audiosync")
+        .with_title("Audio Sync for desktop");
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/app.png")) {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1020.0, 760.0])
-            .with_min_inner_size([880.0, 620.0])
-            .with_title("Audio Sync for desktop"),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(

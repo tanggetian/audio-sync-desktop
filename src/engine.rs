@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::capture::{create_capture, CaptureConfig, CaptureSource, FrameHandler};
 use crate::clock::now_us;
 use crate::discovery::encode_beacon_payload;
-use crate::local_monitor::{start_local_monitor, LocalMonitorHandle};
+use crate::local_monitor::{start_local_monitor_with_config, LocalMonitorHandle};
 use crate::playback::{spawn_playback, PlaybackHandle};
 use crate::protocol::*;
 use crate::quality::{AudioQuality, TransportMode, TransportPolicy};
@@ -112,6 +112,13 @@ pub struct ReceiverUiStatus {
 }
 
 fn hostname() -> String {
+    #[cfg(target_os = "linux")]
+    if let Ok(name) = std::fs::read_to_string("/etc/hostname") {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
@@ -195,6 +202,8 @@ pub struct RunningSource {
     monitor: Option<Arc<LocalMonitorHandle>>,
     #[cfg(windows)]
     ducker: Option<crate::win_audio::SessionDucker>,
+    #[cfg(target_os = "linux")]
+    router: Option<crate::linux_audio::VirtualSinkRouter>,
 }
 
 impl RunningSource {
@@ -203,10 +212,14 @@ impl RunningSource {
         if let Some(h) = self.control_thread.take() {
             let _ = h.join();
         }
-        // 先恢复其他应用原音量（压低），再停止本机监听与采集
+        // 先恢复其他应用原音量（压低）或虚拟路由，再停止本机监听与采集
         #[cfg(windows)]
         if let Some(mut d) = self.ducker.take() {
             d.stop();
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(mut r) = self.router.take() {
+            r.stop();
         }
         if let Some(m) = self.monitor.take() {
             m.stop();
@@ -238,13 +251,22 @@ impl RunningSource {
         let local_monitor = self.monitor.is_some();
         #[cfg(windows)]
         let ducked_sessions = self.ducker.as_ref().map(|d| d.ducked_count()).unwrap_or(0);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        let ducked_sessions = self.router.as_ref().map(|r| r.routed_count()).unwrap_or(0);
+        #[cfg(not(any(windows, target_os = "linux")))]
         let ducked_sessions = 0usize;
         let capture_label = if local_monitor {
-            format!(
-                "{}（本机同步监听中，原声已压低 {} 个应用）",
-                self.capture_label, ducked_sessions
-            )
+            if cfg!(windows) {
+                format!(
+                    "{}（本机同步监听中，原声已压低 {} 个应用）",
+                    self.capture_label, ducked_sessions
+                )
+            } else {
+                format!(
+                    "{}（本机同步监听中，无损接管 {} 个应用）",
+                    self.capture_label, ducked_sessions
+                )
+            }
         } else {
             self.capture_label.clone()
         };
@@ -563,16 +585,24 @@ impl Engine {
             });
         }
 
-        // 本机同步监听（Windows）：进程回环采集（排除本进程树）+ 压低其他应用原声 + 本机按延迟 D 延迟播放
+        // 本机同步监听（Windows 进程回环 / Linux 虚拟 Sink 无损路由）
         let mut monitor: Option<Arc<LocalMonitorHandle>> = None;
         #[cfg(windows)]
         let mut ducker: Option<crate::win_audio::SessionDucker> = None;
+        #[cfg(target_os = "linux")]
+        let mut router: Option<crate::linux_audio::VirtualSinkRouter> = None;
+        #[cfg(target_os = "linux")]
+        let mut virtual_monitor_source: Option<String> = None;
+        #[allow(unused_mut)]
         let mut use_proc_loopback = false;
         let mut capture_label = describe_capture(&opts.capture);
         let mut extra_note: Option<String> = None;
         #[cfg(windows)]
         if opts.local_sync && matches!(opts.capture, CaptureConfig::SystemLoopback { .. }) {
-            match start_local_monitor(Arc::clone(&session), None) {
+            match start_local_monitor_with_config(
+                Arc::clone(&session),
+                SinkConfig::Cpal { device_name: None },
+            ) {
                 Ok(m) => match crate::win_audio::SessionDucker::start() {
                     Ok(d) => {
                         monitor = Some(m);
@@ -594,11 +624,53 @@ impl Engine {
                 }
             }
         }
+        #[cfg(target_os = "linux")]
+        if opts.local_sync {
+            if let CaptureConfig::PulseLoopback { ref sink_name } = opts.capture {
+                match crate::linux_audio::VirtualSinkRouter::prepare(sink_name.as_deref()) {
+                    Ok(prepared) => {
+                        let mon_cfg = SinkConfig::PulseLocalMonitor {
+                            sink_name: prepared.orig_sink_name.clone(),
+                        };
+                        match start_local_monitor_with_config(Arc::clone(&session), mon_cfg) {
+                            Ok(m) => {
+                                let v_src = prepared.virtual_monitor_source.clone();
+                                match prepared.activate() {
+                                    Ok(r) => {
+                                        monitor = Some(m);
+                                        router = Some(r);
+                                        virtual_monitor_source = Some(v_src);
+                                        capture_label = "系统声音（虚拟同步回环）".to_string();
+                                    }
+                                    Err(e) => {
+                                        m.stop();
+                                        extra_note = Some(format!(
+                                            "本机同步监听不可用（{e}），已回退为直接监听：本机声音会比接收端提前约延迟 D"
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                prepared.abort();
+                                extra_note = Some(format!(
+                                    "本机同步监听不可用（{e}），已回退为直接监听：本机声音会比接收端提前约延迟 D"
+                                ));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        extra_note = Some(format!(
+                            "本机同步监听不可用（{e}），已回退为直接监听：本机声音会比接收端提前约延迟 D"
+                        ));
+                    }
+                }
+            }
+        }
 
         // 编码管线
         let mut pipeline = start_source_pipeline(Arc::clone(&session), Arc::clone(&udp), opts.quality);
 
-        // 采集源：本机同步用进程回环（float32 + 增益补偿），否则用普通采集源（设备回环/测试音源等）
+        // 采集源：本机同步用进程回环/虚拟同步回环，否则用普通采集源
         #[cfg(windows)]
         let mut capture: Box<dyn CaptureSource> = if use_proc_loopback {
             Box::new(
@@ -609,7 +681,16 @@ impl Engine {
         } else {
             create_capture(&opts.capture)
         };
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        let mut capture: Box<dyn CaptureSource> = if let Some(v_src) = virtual_monitor_source {
+            Box::new(crate::linux_audio::PulseCaptureSource::new(
+                Some(v_src),
+                true,
+            ))
+        } else {
+            create_capture(&opts.capture)
+        };
+        #[cfg(not(any(windows, target_os = "linux")))]
         let mut capture: Box<dyn CaptureSource> = create_capture(&opts.capture);
 
         if let Err(e) = capture.start(make_on_frame(pipeline.sender.clone(), monitor.clone())) {
@@ -621,6 +702,10 @@ impl Engine {
                 #[cfg(windows)]
                 if let Some(mut d) = ducker.take() {
                     d.stop();
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(mut r) = router.take() {
+                    r.stop();
                 }
                 capture_label = describe_capture(&opts.capture);
                 extra_note = Some(format!(
@@ -697,6 +782,10 @@ impl Engine {
                 if let Some(mut d) = ducker.take() {
                     d.stop();
                 }
+                #[cfg(target_os = "linux")]
+                if let Some(mut r) = router.take() {
+                    r.stop();
+                }
                 if let Some(m) = monitor.take() {
                     m.stop();
                 }
@@ -730,6 +819,8 @@ impl Engine {
             monitor,
             #[cfg(windows)]
             ducker,
+            #[cfg(target_os = "linux")]
+            router,
         });
         Ok(())
     }
@@ -854,6 +945,11 @@ pub fn describe_capture(cfg: &CaptureConfig) -> String {
         CaptureConfig::SystemLoopback { device_index } => match device_index {
             Some(i) => format!("系统声音（输出设备 #{} 回环）", i + 1),
             None => "系统声音（默认输出设备回环）".to_string(),
+        },
+        #[cfg(target_os = "linux")]
+        CaptureConfig::PulseLoopback { sink_name } => match sink_name {
+            Some(n) => format!("系统声音（{n}）"),
+            None => "系统声音（默认输出设备监听）".to_string(),
         },
     }
 }

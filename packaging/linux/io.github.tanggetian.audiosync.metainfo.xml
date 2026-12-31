@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tanggetian.audiosync</id>
+  <name>Audio Sync for desktop</name>
+  <name xml:lang="zh-CN">音频同步桌面端</name>
+  <summary>LAN Wi-Fi audio sync desktop app (receiver and source)</summary>
+  <summary xml:lang="zh-CN">局域网音频同步桌面端（接收端与发送端）</summary>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>GPL-3.0-only AND LicenseRef-GPLNC-1.0</project_license>
+  <description>
+    <p>
+      Audio Sync for desktop lets you synchronize system audio playback across your PC and Android devices over LAN Wi-Fi using protocol v2, supporting both receiver and source roles with low-latency clock sync, jitter buffering, Opus/PCM/ADPCM codecs, and lossless local monitor sync on Linux.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.tanggetian.audiosync.desktop</launchable>
+  <url type="homepage">https://github.com/tanggetian/audio-sync-desktop</url>
+  <provides>
+    <binary>audio-sync</binary>
+  </provides>
+</component>

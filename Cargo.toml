@@ -1,8 +1,8 @@
 [package]
 name = "audio-sync-desktop"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
-description = "Audio Sync for desktop：音频同步桌面端（Windows），局域网音频同步接收端与发送端，兼容 Android 端协议 v2"
+description = "Audio Sync for desktop：音频同步桌面端（Windows / Linux），局域网音频同步接收端与发送端，兼容 Android 端协议 v2"
 license = "GPL-3.0-only AND LicenseRef-GPLNC-1.0"
 rust-version = "1.80"
 

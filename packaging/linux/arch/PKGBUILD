@@ -1,0 +1,37 @@
+# Maintainer: tanggetian <tanggetian@users.noreply.github.com>
+pkgname=audio-sync-desktop
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Audio Sync for desktop — LAN Wi-Fi audio sync receiver and source (protocol v2)"
+arch=('x86_64')
+url="https://github.com/tanggetian/audio-sync-desktop"
+license=('GPL-3.0-only' 'custom:GPLNC-1.0')
+depends=('libpulse' 'alsa-lib' 'libglvnd' 'fontconfig' 'hicolor-icon-theme')
+makedepends=('rust' 'cargo' 'pkgconf')
+options=('!debug')
+provides=('audio-sync')
+conflicts=('audio-sync')
+
+# 本地源码打包或 CI 打包时通过 _src_dir 指向仓库根目录
+_src_dir="${AUDIO_SYNC_SRC_DIR:-$PWD/../../..}"
+
+build() {
+  cd "$_src_dir"
+  if [[ "${AUDIO_SYNC_SKIP_CARGO_BUILD:-0}" == "1" && -x "target/release/audio-sync" ]]; then
+    return 0
+  fi
+  cargo build --release --locked --bin audio-sync
+}
+
+package() {
+  cd "$_src_dir"
+  install -Dm755 "target/release/audio-sync" "$pkgdir/usr/bin/audio-sync"
+  install -Dm644 "packaging/linux/io.github.tanggetian.audiosync.desktop" \
+    "$pkgdir/usr/share/applications/io.github.tanggetian.audiosync.desktop"
+  install -Dm644 "assets/app.png" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/io.github.tanggetian.audiosync.png"
+  install -Dm644 "packaging/linux/io.github.tanggetian.audiosync.metainfo.xml" \
+    "$pkgdir/usr/share/metainfo/io.github.tanggetian.audiosync.metainfo.xml"
+  install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "LICENSE.zh-CN" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.zh-CN"
+}

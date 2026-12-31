@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "发布标签（如 v1.1.0）"
+        description: "发布标签（如 v1.2.0）"
         required: true
-        default: "v1.1.0"
+        default: "v1.2.0"
   push:
     tags:
       - "v*"
@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 jobs:
-  windows-release:
+  build-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -31,23 +31,113 @@ jobs:
         shell: pwsh
         run: cargo test --locked
 
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*.exe
+
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libpulse-dev libasound2-dev pkg-config \
+            rpm flatpak flatpak-builder file desktop-file-utils \
+            libwayland-dev libxkbcommon-dev libgl1-mesa-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build release & selftest
+        run: |
+          cargo build --release --locked --bin audio-sync
+          ./target/release/audio-sync --version
+          ./target/release/audio-sync --selftest all
+
+      - name: Setup appimagetool & Flathub runtime
+        run: |
+          curl -fsSL -o /tmp/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
+          sudo flatpak remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y --noninteractive --system flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+
+      - name: Package tar.gz, deb, rpm, AppImage, Flatpak
+        run: |
+          chmod +x scripts/build-linux.sh
+          ./scripts/build-linux.sh --skip-build --strict tar deb rpm appimage flatpak
+
+      - name: Package Arch Linux (.pkg.tar.zst)
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work archlinux:latest bash -c '
+            set -euo pipefail
+            pacman -Syu --noconfirm base-devel libpulse alsa-lib libglvnd fontconfig hicolor-icon-theme
+            useradd -m builder
+            chown -R builder:builder /work
+            su - builder -c "cd /work && ./scripts/build-linux.sh --skip-build --strict pacman"
+          '
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/*.pkg.tar.zst
+            dist/*.flatpak
+
+  publish-release:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
       - name: Publish GitHub Release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = $env:RELEASE_TAG
-          $exe = "dist/audio-sync-$tag-windows-x64.exe"
-          if (-not (Test-Path $exe)) { throw "Missing release asset: $exe" }
-          $title = if ($tag -eq 'v1.0.0') { 'v1.0.0 · 首个正式版' } elseif ($tag -eq 'v1.1.0') { 'v1.1.0 · 多语言支持' } else { $tag }
-          $notesFile = ".github/release-notes/$tag.md"
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $exe --clobber
-          } elseif (Test-Path $notesFile) {
-            gh release create $tag $exe --title $title --notes-file $notesFile
-          } else {
-            gh release create $tag $exe --title $title --generate-notes
-          }
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          notesFile=".github/release-notes/$tag.md"
+          # 标题映射：已知版本用中文标题，其余标签直接用标签名
+          case "$tag" in
+            v1.0.0) title="v1.0.0 · 首个正式版" ;;
+            v1.1.0) title="v1.1.0 · 多语言支持" ;;
+            v1.2.0) title="v1.2.0 · Linux 支持" ;;
+            *) title="$tag" ;;
+          esac
+          # 至少应包含 Windows exe，避免打包失败时发布空 Release
+          compgen -G "release-assets/*" >/dev/null || { echo "Missing release assets"; exit 1; }
+          ls -lh release-assets
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-assets/* --clobber
+          elif [[ -f "$notesFile" ]]; then
+            gh release create "$tag" release-assets/* --title "$title" --notes-file "$notesFile"
+          else
+            gh release create "$tag" release-assets/* --title "$title" --generate-notes
+          fi

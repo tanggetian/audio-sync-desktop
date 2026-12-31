@@ -111,6 +111,8 @@ impl UdpPort {
                 .spawn(move || {
                     #[cfg(windows)]
                     crate::win_timing::set_current_thread_highest();
+                    #[cfg(target_os = "linux")]
+                    crate::linux_timing::set_current_thread_highest();
                     let mut buf = [0u8; MAX_DATAGRAM];
                     while state.running.load(Ordering::SeqCst) {
                         match udp.recv_from(&mut buf) {
@@ -144,6 +146,8 @@ impl UdpPort {
                 .spawn(move || {
                     #[cfg(windows)]
                     crate::win_timing::set_current_thread_highest();
+                    #[cfg(target_os = "linux")]
+                    crate::linux_timing::set_current_thread_highest();
                     loop {
                     let packet = {
                         let mut q = state.queue.lock().unwrap();

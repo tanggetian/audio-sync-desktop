@@ -24,11 +24,13 @@
 | `capture.rs` | `capture/SystemAudioCapture.kt` | 采集源抽象：ToneSource（测试音）、CpalInputSource（跨平台输入/监听设备）、WasapiLoopbackSource（Windows 设备回环）、ProcessLoopbackSource（Windows 进程回环：排除本进程树，float32 读取并乘增益补偿）；统一转换到 48kHz 立体声 20ms 帧与样本时钟时间戳 |
 | `sink.rs` | `playback/AudioPlayer.kt` | 输出端抽象：CpalSink（48kHz 立体声、支持设备常见全部采样格式 F32/I16/I32/U16/U8/I8/I24/U24/I64/U32/U64/F64、±0.1% 变速、输出延迟估计）、NullSink（录制校验）；设备枚举 |
 | `receiver_playback.rs` | `playback/ReceiverPlayback.kt` | 接收播放线程：提前 30ms 解码、readyQueue（8/40）、到期提交（15ms 节流/背压 2/6 帧）、统一隐蔽、欠载静音补帧、调度误差统计；Windows 下提升为最高线程优先级并启用 1ms 定时器精度（5ms 档 1ms / 20ms 档 2ms 轮询） |
-| `engine.rs` | `core/SyncEngine.kt` | 会话编排：启动/停止发送端与接收端、20ms 控制线程、BEACON 广播与探测应答、发现服务、状态快照；Windows 发送端系统声音采集时编排本机同步（本机监听 → 压低原声 → 进程回环采集，失败自动回退设备回环并提示） |
+| `engine.rs` | `core/SyncEngine.kt` | 会话编排：启动/停止发送端与接收端、20ms 控制线程、BEACON 广播与探测应答、发现服务、状态快照；发送端系统声音采集时编排本机同步（Windows：本机监听 → 压低原声 → 进程回环采集，失败自动回退设备回环并提示；Linux：临时虚拟同步 Sink 无损接管 → 虚拟监听回环采集，失败自动回退为直接监听并提示） |
 | `win_audio.rs` | —（Android 由系统处理） | Windows 会话压低：独立 MTA 线程每 300ms 枚举默认输出设备的音频会话，把其他应用的会话音量临时压到 0.002（约 -54dB）并记录原音量，停止时恢复；恢复文件 `%TEMP%\audio-sync-duck-recovery.txt` 用于异常退出后的下次启动恢复 |
 | `local_monitor.rs` | —（Android 用闹钟通道延迟回放） | Windows 本机延迟监听：把采集帧按「采集时刻 + 会话延迟 D − 输出延迟」提交到本进程默认输出设备；仅与进程回环采集配合（排除本进程树，避免自激回声）；监听线程提升为最高优先级并启用 1ms 定时器精度 |
 | `win_timing.rs` | — | Windows 定时与优先级辅助：`timeBeginPeriod(1)` 守卫（Drop 时恢复）与 `SetThreadPriority` 封装（播放/监听线程用 TIME_CRITICAL，UDP 线程用 HIGHEST） |
-| `ui.rs` | `ui/SyncScreen.kt` + `SyncViewModel.kt` | egui 界面（现代深色主题）：顶部栏（角色分段切换、语言切换、运行状态徽标）、卡片式设置、指标磁贴、宽屏双栏 / 窄屏单栏自适应、发现列表与接收端卡片、Windows 本机延迟同步开关 |
+| `linux_audio.rs` | — | Linux PulseAudio / PipeWire（`pipewire-pulse`）后端：动态链接 `libpulse.so.0`，提供 `PulseSink`、`PulseCaptureSource` 与 `VirtualSinkRouter`（临时虚拟 Sink 无损接管 + 崩溃恢复 + `SIGINT`/`SIGTERM` 信号清理） |
+| `linux_timing.rs` | — | Linux 线程优先级辅助：`sched_setscheduler(SCHED_RR)` / `setpriority` 提升音频与 UDP 线程优先级 |
+| `ui.rs` | `ui/SyncScreen.kt` + `SyncViewModel.kt` | egui 界面（现代深色主题）：顶部栏（角色分段切换、语言切换、运行状态徽标）、卡片式设置、指标磁贴、宽屏双栏 / 窄屏单栏自适应、发现列表与接收端卡片、Windows / Linux 本机延迟同步开关 |
 | `i18n.rs` | — | 界面多语言（简体中文 / English，默认简体中文）：静态文案与引擎状态 / 提示 / 错误文本的展示层翻译 |
 | `main.rs` | — | 入口：GUI / `--version` / `--help` / `--selftest` / `--devices`；Windows 发布版为 GUI 子系统（不弹终端窗口），CLI 模式附着父控制台输出 |
 
@@ -55,6 +57,7 @@
 5. **时间戳基准**：桌面端使用进程内单调时钟（us），与 Android 的 elapsedRealtime 数值不同但语义一致（协议只要求同一会话内单调）。
 6. **Windows 声音采集**：设备回环采集输出设备混音（f32/i16/i32 等，非 48kHz 或声道非立体声时自动重采样/混为 48kHz 立体声）；本机同步使用进程回环（排除本进程树，WAVEFORMATEXTENSIBLE float32 + AUTOCONVERTPCM 直接输出 48kHz 立体声，读出后乘增益还原被压低的信号）。
 7. **发布版不弹终端窗口**：Windows 发布版使用 GUI 子系统（`windows_subsystem = "windows"`），启动图形界面时不出现控制台窗口；带命令行参数时附着父控制台以便查看 `--version` / `--selftest` / `--devices` 输出。
+8. **Linux 音频后端**：动态链接 `libpulse.so.0`，同时兼容 PulseAudio 与 PipeWire（`pipewire-pulse`）；接收端播放与本机延迟监听使用 `PulseSink`（±0.1% 变速、查询输出延迟），采集输出设备的 `.monitor` 源；本机延迟同步通过临时加载 `module-null-sink` 虚拟同步设备接管默认输出，并以 `PA_STREAM_DONT_MOVE` 把本机监听固定到原物理输出设备避免自激，停止会话或异常退出（恢复文件 / `SIGINT` / `SIGTERM`）时还原；线程优先级通过 `sched_setscheduler(SCHED_RR)` / `setpriority` 提升。
 
 ## 测试与验证
 

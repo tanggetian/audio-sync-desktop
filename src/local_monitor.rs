@@ -80,6 +80,14 @@ pub fn start_local_monitor(
     session: Arc<Mutex<SourceSession>>,
     device_name: Option<String>,
 ) -> Result<Arc<LocalMonitorHandle>, String> {
+    start_local_monitor_with_config(session, SinkConfig::Cpal { device_name })
+}
+
+/// 使用指定 [SinkConfig] 启动本机延迟监听线程。
+pub fn start_local_monitor_with_config(
+    session: Arc<Mutex<SourceSession>>,
+    sink_cfg: SinkConfig,
+) -> Result<Arc<LocalMonitorHandle>, String> {
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let shared = Arc::new(MonitorShared {
         running: AtomicBool::new(true),
@@ -93,7 +101,9 @@ pub fn start_local_monitor(
             let _timer_guard = crate::win_timing::HighResTimerGuard::new();
             #[cfg(windows)]
             crate::win_timing::set_current_thread_time_critical();
-            match create_sink(&SinkConfig::Cpal { device_name }) {
+            #[cfg(target_os = "linux")]
+            crate::linux_timing::set_current_thread_time_critical();
+            match create_sink(&sink_cfg) {
                 Ok(sink) => {
                     let _ = tx.send(Ok(()));
                     monitor_loop(shared_t, sink, session);

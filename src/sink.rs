@@ -41,9 +41,13 @@ pub trait AudioSink {
     fn last_error(&self) -> Option<String>;
 }
 
-/// 输出配置：真实设备或空输出（可录制用于自动化校验）。
+/// 输出配置：自动后端、cpal 真实设备、Linux 本机监听或空输出（可录制用于自动化校验）。
 pub enum SinkConfig {
+    /// 自动选择最佳输出后端（Linux 优先 PulseAudio/PipeWire，不可用时回退 cpal；Windows 使用 cpal）。
+    Auto { device_name: Option<String> },
     Cpal { device_name: Option<String> },
+    #[cfg(target_os = "linux")]
+    PulseLocalMonitor { sink_name: String },
     Null { recorder: Option<Arc<Mutex<Vec<i16>>>> },
 }
 
@@ -397,19 +401,44 @@ impl Drop for CpalSink {
     }
 }
 
-/// 根据配置创建输出端（由播放线程调用，保证 cpal Stream 在创建线程释放）。
+/// 根据配置创建输出端（由播放线程调用，保证音频流在创建线程释放）。
 pub fn create_sink(cfg: &SinkConfig) -> Result<Box<dyn AudioSink>, String> {
     match cfg {
+        SinkConfig::Auto { device_name } => {
+            #[cfg(target_os = "linux")]
+            {
+                if crate::linux_audio::is_available() {
+                    return Ok(Box::new(crate::linux_audio::PulseSink::open(
+                        device_name.as_deref(),
+                        false,
+                    )?));
+                }
+            }
+            let sink = CpalSink::open(device_name.as_deref())?;
+            Ok(Box::new(sink))
+        }
         SinkConfig::Cpal { device_name } => {
             let sink = CpalSink::open(device_name.as_deref())?;
             Ok(Box::new(sink))
         }
+        #[cfg(target_os = "linux")]
+        SinkConfig::PulseLocalMonitor { sink_name } => Ok(Box::new(
+            crate::linux_audio::PulseSink::open(Some(sink_name.as_str()), true)?,
+        )),
         SinkConfig::Null { recorder } => Ok(Box::new(NullSink::new(recorder.clone()))),
     }
 }
 
 /// 枚举系统输出设备名称（用于界面下拉框）。
 pub fn list_output_devices() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(sinks) = crate::linux_audio::list_sinks() {
+            if !sinks.is_empty() {
+                return sinks.iter().map(|s| s.display_label(&sinks)).collect();
+            }
+        }
+    }
     let host = cpal::default_host();
     let mut names = Vec::new();
     if let Ok(devices) = host.output_devices() {

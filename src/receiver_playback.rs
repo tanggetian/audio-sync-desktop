@@ -96,6 +96,8 @@ pub fn spawn_playback(
             let _timer_guard = crate::win_timing::HighResTimerGuard::new();
             #[cfg(windows)]
             crate::win_timing::set_current_thread_time_critical();
+            #[cfg(target_os = "linux")]
+            crate::linux_timing::set_current_thread_time_critical();
             match create_sink(&sink_cfg) {
                 Ok(sink) => {
                     let _ = tx.send(Ok(()));
