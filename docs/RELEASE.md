@@ -10,7 +10,7 @@
 ## 每次发布流程
 
 1. 更新 `Cargo.toml` 中的 `version`（如 `1.1.0` → `1.1.1`）。
-2. 更新用户向 `CHANGELOG.md`（保持简短：新增功能 / 修复 / 注意与限制），必要时同步 `README.md` 的版本与说明。
+2. 更新用户向 `CHANGELOG.md`（保持简短：新增功能 / 修复 / 注意与限制），必要时同步 `README.md` 与 `README.zh-CN.md` 的版本与说明。
 3. 验证：
    - `cargo test`（单元测试 + 协议互操作测试）；
    - `cargo build --release --bin audio-sync` 后运行 `audio-sync --selftest all`（同机回环自检，覆盖 4 档音质）；

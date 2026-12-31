@@ -1,6 +1,6 @@
 # 架构与移植说明
 
-> 面向用户的使用说明见根目录 `README.md`；版本历史见 `CHANGELOG.md`。
+> 面向用户的使用说明见根目录 `README.md`（英文）与 `README.zh-CN.md`（简体中文）；版本历史见 `CHANGELOG.md`。
 > 协议 v2 的字段定义、状态机与算法细节以 Android 端仓库 `docs/ARCHITECTURE.md` 为准，本文件记录桌面端的模块划分、实现取舍与验证方式。
 
 ## 模块结构（`src/`）

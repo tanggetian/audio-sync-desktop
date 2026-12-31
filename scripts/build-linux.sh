@@ -86,7 +86,7 @@ build_tar() {
   chmod 755 "$pkg_dir/audio-sync"
   cp "$DESKTOP_FILE" "$pkg_dir/$APP_ID.desktop"
   cp "$ICON_FILE" "$pkg_dir/$APP_ID.png"
-  cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/LICENSE.zh-CN" "$ROOT_DIR/README.md" "$pkg_dir/"
+  cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/LICENSE.zh-CN" "$ROOT_DIR/README.md" "$ROOT_DIR/README.zh-CN.md" "$pkg_dir/"
   # 写入便携包安装脚本（展开 APP_ID 变量，PREFIX 延迟到运行时求值）
   cat >"$pkg_dir/install.sh" <<EOF
 #!/usr/bin/env bash
