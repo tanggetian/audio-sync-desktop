@@ -23,10 +23,14 @@ install -Dm644 %{_sourcedir}/io.github.tanggetian.audiosync.png %{buildroot}%{_d
 install -Dm644 %{_sourcedir}/io.github.tanggetian.audiosync.metainfo.xml %{buildroot}%{_datadir}/metainfo/io.github.tanggetian.audiosync.metainfo.xml
 install -Dm644 %{_sourcedir}/LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 install -Dm644 %{_sourcedir}/LICENSE.zh-CN %{buildroot}%{_licensedir}/%{name}/LICENSE.zh-CN
+install -Dm644 %{_sourcedir}/GPL-3.0.en.txt %{buildroot}%{_licensedir}/%{name}/GPL-3.0.en.txt
+install -Dm644 %{_sourcedir}/GPL-3.0.zh-CN.txt %{buildroot}%{_licensedir}/%{name}/GPL-3.0.zh-CN.txt
 
 %files
 %license %{_licensedir}/%{name}/LICENSE
 %license %{_licensedir}/%{name}/LICENSE.zh-CN
+%license %{_licensedir}/%{name}/GPL-3.0.en.txt
+%license %{_licensedir}/%{name}/GPL-3.0.zh-CN.txt
 %{_bindir}/audio-sync
 %{_datadir}/applications/io.github.tanggetian.audiosync.desktop
 %{_datadir}/icons/hicolor/256x256/apps/io.github.tanggetian.audiosync.png

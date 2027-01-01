@@ -34,4 +34,6 @@ package() {
     "$pkgdir/usr/share/metainfo/io.github.tanggetian.audiosync.metainfo.xml"
   install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "LICENSE.zh-CN" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.zh-CN"
+  install -Dm644 "docs/GPL-3.0.en.txt" "$pkgdir/usr/share/licenses/$pkgname/GPL-3.0.en.txt"
+  install -Dm644 "docs/GPL-3.0.zh-CN.txt" "$pkgdir/usr/share/licenses/$pkgname/GPL-3.0.zh-CN.txt"
 }

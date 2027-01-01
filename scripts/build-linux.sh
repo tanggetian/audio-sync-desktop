@@ -87,6 +87,9 @@ build_tar() {
   cp "$DESKTOP_FILE" "$pkg_dir/$APP_ID.desktop"
   cp "$ICON_FILE" "$pkg_dir/$APP_ID.png"
   cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/LICENSE.zh-CN" "$ROOT_DIR/README.md" "$ROOT_DIR/README.zh-CN.md" "$pkg_dir/"
+  # GPL-3.0 全文（LICENSE 中引用的 docs/GPL-3.0.*）随包附带
+  mkdir -p "$pkg_dir/docs"
+  cp "$ROOT_DIR/docs/GPL-3.0.en.txt" "$ROOT_DIR/docs/GPL-3.0.zh-CN.txt" "$pkg_dir/docs/"
   # 写入便携包安装脚本（展开 APP_ID 变量，PREFIX 延迟到运行时求值）
   cat >"$pkg_dir/install.sh" <<EOF
 #!/usr/bin/env bash
@@ -121,6 +124,8 @@ build_deb() {
   install -Dm644 "$METAINFO_FILE" "$stage/usr/share/metainfo/$APP_ID.metainfo.xml"
   install -Dm644 "$ROOT_DIR/LICENSE" "$stage/usr/share/doc/audio-sync/LICENSE"
   install -Dm644 "$ROOT_DIR/LICENSE.zh-CN" "$stage/usr/share/doc/audio-sync/LICENSE.zh-CN"
+  install -Dm644 "$ROOT_DIR/docs/GPL-3.0.en.txt" "$stage/usr/share/doc/audio-sync/GPL-3.0.en.txt"
+  install -Dm644 "$ROOT_DIR/docs/GPL-3.0.zh-CN.txt" "$stage/usr/share/doc/audio-sync/GPL-3.0.zh-CN.txt"
   cat >"$stage/DEBIAN/control" <<EOF
 Package: audio-sync
 Version: $VERSION
@@ -149,6 +154,7 @@ build_rpm() {
   cp "$ICON_FILE" "$top/SOURCES/$APP_ID.png"
   cp "$METAINFO_FILE" "$top/SOURCES/$APP_ID.metainfo.xml"
   cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/LICENSE.zh-CN" "$top/SOURCES/"
+  cp "$ROOT_DIR/docs/GPL-3.0.en.txt" "$ROOT_DIR/docs/GPL-3.0.zh-CN.txt" "$top/SOURCES/"
   rpmbuild -bb \
     --define "_topdir $top" \
     --define "pkg_version $VERSION" \
@@ -174,6 +180,10 @@ build_appimage() {
   install -Dm644 "$ICON_FILE" "$appdir/.DirIcon"
   install -Dm644 "$ICON_FILE" "$appdir/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
   install -Dm644 "$METAINFO_FILE" "$appdir/usr/share/metainfo/$APP_ID.metainfo.xml"
+  install -Dm644 "$ROOT_DIR/LICENSE" "$appdir/usr/share/licenses/$APP_ID/LICENSE"
+  install -Dm644 "$ROOT_DIR/LICENSE.zh-CN" "$appdir/usr/share/licenses/$APP_ID/LICENSE.zh-CN"
+  install -Dm644 "$ROOT_DIR/docs/GPL-3.0.en.txt" "$appdir/usr/share/licenses/$APP_ID/GPL-3.0.en.txt"
+  install -Dm644 "$ROOT_DIR/docs/GPL-3.0.zh-CN.txt" "$appdir/usr/share/licenses/$APP_ID/GPL-3.0.zh-CN.txt"
   cat >"$appdir/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"

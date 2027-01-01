@@ -20,6 +20,9 @@ modules:
       - install -Dm644 io.github.tanggetian.audiosync.png /app/share/icons/hicolor/256x256/apps/io.github.tanggetian.audiosync.png
       - install -Dm644 io.github.tanggetian.audiosync.metainfo.xml /app/share/metainfo/io.github.tanggetian.audiosync.metainfo.xml
       - install -Dm644 LICENSE /app/share/licenses/io.github.tanggetian.audiosync/LICENSE
+      - install -Dm644 LICENSE.zh-CN /app/share/licenses/io.github.tanggetian.audiosync/LICENSE.zh-CN
+      - install -Dm644 GPL-3.0.en.txt /app/share/licenses/io.github.tanggetian.audiosync/GPL-3.0.en.txt
+      - install -Dm644 GPL-3.0.zh-CN.txt /app/share/licenses/io.github.tanggetian.audiosync/GPL-3.0.zh-CN.txt
     sources:
       - type: file
         path: ../../../target/release/audio-sync
@@ -32,3 +35,9 @@ modules:
         path: ../io.github.tanggetian.audiosync.metainfo.xml
       - type: file
         path: ../../../LICENSE
+      - type: file
+        path: ../../../LICENSE.zh-CN
+      - type: file
+        path: ../../../docs/GPL-3.0.en.txt
+      - type: file
+        path: ../../../docs/GPL-3.0.zh-CN.txt
